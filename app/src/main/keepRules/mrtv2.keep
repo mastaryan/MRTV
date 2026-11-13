@@ -4,6 +4,9 @@
 #  - no renaming anywhere, so crash reports (CrashReporter, Diagnostics, the webhook) keep readable class names and
 #    "File.kt:line" frames, and the app's own error texts that show e.javaClass.simpleName stay meaningful.
 -dontobfuscate
+# No optimization pass either (only unused code is removed): the first test build with optimization crashed at start
+# (WorkManager's Room database constructor removed, and merged exception classes made the crash report misleading).
+-dontoptimize
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 -keep class com.ipvio.stream.** { *; }
 
@@ -18,6 +21,12 @@
 -keep class * extends androidx.media3.exoplayer.Renderer { <init>(...); }
 -keep class androidx.media3.exoplayer.hls.HlsMediaSource$Factory { *; }
 -keep class androidx.media3.exoplayer.dash.DashMediaSource$Factory { *; }
+
+# Room (inside WorkManager) creates "<Name>_Impl" databases by reflection; the 2.0.7 test build crashed without this.
+-keep class * extends androidx.room.RoomDatabase { <init>(...); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+# androidx.startup creates initializers by class name (WorkManager, ProcessLifecycle, ProfileInstaller).
+-keep class * implements androidx.startup.Initializer { <init>(); }
 
 # WorkManager instantiates workers by class name (scheduled playlist refresh).
 -keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
