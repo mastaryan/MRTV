@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +47,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import java.net.URLEncoder
+
+/** MR TV 2 (2.0.7): category name shown on a series' detail page, or null (movies, no category). */
+internal fun seriesCategory(item: Item): String? = if (item.kind != Kind.SERIES) null else item.group.trim().takeIf { it.isNotEmpty() }
 
 fun openTrailer(ctx: Context, key: String?, title: String) {
     val uri = if (key != null) "https://www.youtube.com/watch?v=$key"
@@ -415,6 +419,11 @@ private fun DetailScreenFull(
                         Row(horizontalArrangement = Arrangement.spacedBy(dpx(14)), verticalAlignment = Alignment.CenterVertically) {
                             Kicker(kindLabel(item.kind), raw = false)
                             qualityOf(item)?.let { PreviewQualityBadge(it) }
+                            // MR TV 2 (2.0.7): which category the series is in (as the provider names it)
+                            seriesCategory(item)?.let { c ->
+                                Text(raw = true, text = c, color = Muted, fontSize = spx(18), fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("series-category"))
+                            }
                         }
                         Text(raw = true, text = item.title, color = Tok.TextHi, fontSize = spx(84), lineHeight = spx(84), fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-1.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
