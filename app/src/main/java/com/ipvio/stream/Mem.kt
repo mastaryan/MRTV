@@ -53,6 +53,20 @@ object Mem {
         return b.build()
     }
 
+    /**
+     * MR TV 2 (2.0.7): movies and series. Up to 60 s ahead plus a back buffer, capped at a share of the app heap by
+     * memory tier (see [VodBuffer]). Live TV keeps [loadControl].
+     */
+    fun vodLoadControl(ctx: Context): DefaultLoadControl {
+        val p = VodBuffer.plan(tier(ctx), BufferLogic.level(AppSettings.bufferMode, AppSettings.bufferLearned), Runtime.getRuntime().maxMemory())
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(p.minMs, p.maxMs, p.startMs, p.rebufferMs)
+            .setTargetBufferBytes(p.bytes)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(p.backMs, true)
+            .build()
+    }
+
     /** True if the app's Java memory is used by more than [limit] (background work then stops instead of crashing). */
     fun heapTight(limit: Double = 0.75): Boolean {
         val r = Runtime.getRuntime()

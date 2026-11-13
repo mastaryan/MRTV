@@ -122,7 +122,7 @@ private class MenuEntry(val id: Int, val label: String, val trailing: String?, v
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 private val ASPECTS get() = General.ASPECT_NAMES
-private val STEP_OPTIONS = listOf(5, 10, 15, 30, 60)
+private val STEP_OPTIONS = listOf(5, 10, 15, 30, 60, 120)
 
 private fun applyStyle(v: PlayerView) {
     val sv = v.subtitleView ?: return
@@ -156,7 +156,9 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
         ExoPlayer.Builder(ctx, SoftAudio.factory(ctx))
-            .setLoadControl(Mem.loadControl(ctx))
+            // MR TV 2 (2.0.7): movies/series get the larger on-demand buffer with back buffer (VodBuffer); live TV and
+            // catch-up keep the live plan unchanged
+            .setLoadControl(if (req.live || req.archive != null) Mem.loadControl(ctx) else Mem.vodLoadControl(ctx))
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // "tap://" = live buffer on the device (rewind, recording), everything else as before
             .setMediaSourceFactory(
@@ -327,6 +329,16 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         lastStepT = scrubStamp
         if (fromBar && controls && panel == Panel.NONE) { controls = false }
         ping()
+    }
+
+    // MR TV 2 (2.0.7): normal skips land exactly; long jumps (held key, number keys) snap to the nearest key frame,
+    // which resumes much faster on TV sticks. Live/catch-up always exact.
+    fun smartSeek(t: Long, from: Long = player.currentPosition) {
+        player.setSeekParameters(
+            if (cur.live || cur.archive != null || VodBuffer.exactSeek(from, t)) androidx.media3.exoplayer.SeekParameters.EXACT
+            else androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC
+        )
+        player.seekTo(t)
     }
 
     fun repeatSeek(d: Int) {
@@ -886,7 +898,9 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         if (scrubTarget >= 0) {
             delay(450)
             val t = scrubTarget
-            if (t >= 0) { player.seekTo(t); pos = t }
+            if (t >= 0) {
+                smartSeek(t, scrubStart); pos = t
+            }
             scrubTarget = -1L
             turbo = 0
         }
@@ -1063,7 +1077,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     !cur.live && !controls && panel == Panel.NONE && !showChannels && !showGuide && digitOf(k) >= 0 && player.duration > 0 -> {
                         // Zifferntaste springt zu 0–90 % des Films
                         val n = digitOf(k)
-                        player.seekTo(player.duration * n / 10)
+                        smartSeek(player.duration * n / 10)
                         flash = Flash(null, (n * 10).toString() + " %")
                         ping()
                         true
@@ -1082,7 +1096,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                             // instead of pausing (that happened because one wants to "confirm" the seek).
                             else if (scrubTarget >= 0) {
                                 val t = scrubTarget
-                                player.seekTo(t); pos = t
+                                smartSeek(t, scrubStart); pos = t
                                 scrubTarget = -1L; turbo = 0
                                 player.play()
                                 true

@@ -636,7 +636,7 @@ private fun MenuPage(ctx: Context) {
 @Composable
 private fun PlayerPage(ctx: Context) {
     SectionTitle("Wiedergabe")
-    val steps = listOf(5, 10, 15, 30, 60)
+    val steps = listOf(5, 10, 15, 30, 60, 120)
     val hides = listOf(3, 4, 5, 6, 8, 10, 15)
     SelectRow("Sprung links/rechts", "${AppSettings.seekStep} s", steps.map { "$it s" }, steps.indexOf(AppSettings.seekStep).coerceAtLeast(0)) {
         AppSettings.setPlayer(ctx, AppSettings.skipIntro, AppSettings.showInfo, steps[it])
