@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -47,11 +48,13 @@ import androidx.media3.ui.PlayerView
  * Note: many providers allow only one connection per login – then the second stream drops and the app reports it.
  */
 @Composable
-internal fun SecondStream(item: Item, split: Boolean, audioOn: Boolean, modifier: Modifier, small: Boolean = false) {
+internal fun SecondStream(item: Item, split: Boolean, audioOn: Boolean, modifier: Modifier, small: Boolean = false, quad: Boolean = false) {
     val ctx = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     // Hint for the user: why it failed and what to try (shown below the message)
     var tip by remember { mutableStateOf("") }
+    // 2.0.7: refused because the login allows no more connections at once (multi view): said clearly on the tile
+    var limit by remember { mutableStateOf(false) }
     // One automatic second try: a provider often needs a moment before it accepts the extra connection
     var retries by remember { mutableIntStateOf(0) }
     var retryTick by remember { mutableIntStateOf(0) }
@@ -75,9 +78,10 @@ internal fun SecondStream(item: Item, split: Boolean, audioOn: Boolean, modifier
                     it.addListener(object : Player.Listener {
                         override fun onPlayerError(error: PlaybackException) {
                             tip = secondStreamTip(error)
+                            limit = MultiViewLogic.isConnectionLimit(httpStatusOf(error))
                             if (retries < 1) { retries++; retryTick++ } else failed = true
                         }
-                        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) failed = false }
+                        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { failed = false; limit = false } }
                     })
                 }
         }.getOrNull()
@@ -85,14 +89,17 @@ internal fun SecondStream(item: Item, split: Boolean, audioOn: Boolean, modifier
     DisposableEffect(Unit) { onDispose { runCatching { p?.release() } } }
     // Limit resolution: SD is enough in the small window, split at most 720p
     // Multi view (small): the tile with sound gets a bit more, the muted one stays light (less load, less lag)
-    LaunchedEffect(split, small, audioOn) {
+    // 2.0.7: in 2 × 2 every tile gets the lowest quality (MultiViewLogic.tileQuality)
+    LaunchedEffect(split, small, audioOn, quad) {
         runCatching {
+            val q = MultiViewLogic.tileQuality(quad, audioOn)
             if (p != null) p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(
-                    if (small) (if (audioOn) 960 else 640) else if (split) 1280 else 854,
-                    if (small) (if (audioOn) 540 else 360) else if (split) 720 else 480
+                    if (small) q.first else if (split) 1280 else 854,
+                    if (small) q.second else if (split) 720 else 480
                 )
-                .setMaxVideoBitrate(if (small) (if (audioOn) 3_500_000 else 1_200_000) else Int.MAX_VALUE)
+                .setMaxVideoBitrate(if (small) q.third else Int.MAX_VALUE)
+                .apply { if (quad) setForceLowestBitrate(true) }
                 .build()
         }
     }
@@ -124,8 +131,11 @@ internal fun SecondStream(item: Item, split: Boolean, audioOn: Boolean, modifier
         }
         if (failed) Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Zusatzbild nicht abspielbar", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                if (tip.isNotEmpty()) Text(tip, color = Color(0xFFD0D0D6), fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 4)
+                Text(if (limit && small) "Verbindungslimit erreicht" else "Zusatzbild nicht abspielbar", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag(if (limit && small) "mv-limit" else "mv-failed"))
+                if (limit && small) Text("Dein Zugang erlaubt nicht so viele Sender gleichzeitig. Schließe ein Bild oder wähle die Ansicht mit zwei Bildern.",
+                    color = Color(0xFFD0D0D6), fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 4)
+                else if (tip.isNotEmpty()) Text(tip, color = Color(0xFFD0D0D6), fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 4)
             }
         }
     }
