@@ -178,7 +178,7 @@ fun SearchScreen(
                     onSpace = { if (SearchState.query.isNotEmpty() && !SearchState.query.endsWith(" ")) SearchState.query += " " },
                     onDelete = { SearchState.query = SearchState.query.dropLast(1) },
                     onClear = { SearchState.query = "" },
-                    onPhone = { RemoteUi.show = true },
+                    onPhone = if (Rebrand.PHONE_SEARCH) ({ RemoteUi.show = true }) else null,
                     onVoice = if (canVoice) ({ runCatching { voice.launch(VoiceSearch.intent()) }.onFailure { canVoice = false } }) else null,
                     firstKey = ContentFocus.req,
                     onFocusChange = { fieldFocused = it },

@@ -43,3 +43,13 @@ class RemoteLogicTest {
         assertTrue(RemoteLogic.page(9).contains("lang=\"nl\""))
     }
 }
+
+/** MR TV 2 (2.0.7): the phone page no longer offers the list import. */
+class RemoteNoImportTest {
+    @org.junit.Test fun noImportRow() {
+        val p = RemoteLogic.page(1)
+        org.junit.Assert.assertFalse(p.contains("importList"))
+        org.junit.Assert.assertFalse(p.contains("Letterboxd"))
+        org.junit.Assert.assertFalse(Rebrand.PHONE_SEARCH)
+    }
+}

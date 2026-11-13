@@ -99,9 +99,7 @@ fun AddPlaylistScreen(onDone: () -> Unit) {
                 if (PlaylistStore.channels.isNotEmpty()) Xmltv.start(ctx, PlaylistStore.epgUrls, PlaylistStore.channels)
             }
         }
-        receiver.onList = { name, bytes ->
-            Handler(Looper.getMainLooper()).post { ListImportApply.run(ctx, name, bytes) }
-        }
+        // MR TV 2 (2.0.7): no "Import lists (Letterboxd, MyAnimeList, Trakt)" section on the phone page any more
         serving = receiver.start()
         onDispose { receiver.stop() }
     }

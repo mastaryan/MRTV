@@ -12,6 +12,13 @@ object Rebrand {
     const val SHORT_NAME = "MR TV"
     const val WEBSITE = "https://watchmrtv.com"
 
+    /**
+     * MR TV 2 (2.0.7): the "Phone search" QR card (local address http://<tv-ip>:<port>/r?code=…) did not work reliably for
+     * customers (phone on mobile data, guest Wi-Fi / client isolation, VPN apps on the TV), so its buttons are hidden.
+     * The code stays (upstream merges); set to true to bring the sidebar button and the "Handy" key back.
+     */
+    const val PHONE_SEARCH = false
+
     /** Credit required by the fork (shown in Settings > About). */
     const val UPSTREAM_CREDIT = "Based on IPVIO Stream by Emrodev (GPL-3.0)"
     const val UPSTREAM_URL = "https://github.com/Emrodev/IPVIO-Stream"
