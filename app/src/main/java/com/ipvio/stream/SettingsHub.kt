@@ -657,6 +657,9 @@ private fun PlayerPage(ctx: Context) {
     ToggleRow("Nächste Folge automatisch", "Startet die nächste Folge nach dem Abspann von selbst.", AppSettings.autoNext) {
         AppSettings.setPlayerExtra(ctx, it, AppSettings.hideSec, AppSettings.showEndTime, AppSettings.autoSkipIntro)
     }
+    ToggleRow("Karte „Als Nächstes“", "Zeigt in den letzten 30 Sekunden einer Folge die nächste Folge mit Countdown. Aus: nur der kleine Knopf „Nächste Folge“.", AppSettings.upNextCard) {
+        AppSettings.setUpNextCard(ctx, it)
+    }
     SectionTitle("Uhr im Bild")
     if (AppSettings.clockOn) { Text("Vorschau", color = Muted, fontSize = 14.sp); ClockSample() }
     ToggleRow("Uhrzeit im Bild", "Zeigt die aktuelle Uhrzeit beim Abspielen in einer Ecke (nicht, solange die Steuerleiste offen ist).", AppSettings.clockOn) {

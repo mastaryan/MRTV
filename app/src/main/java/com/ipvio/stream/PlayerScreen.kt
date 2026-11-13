@@ -113,7 +113,7 @@ private fun digitOf(k: Key): Int = when (k) {
     Key.Nine, Key.NumPad9 -> 9; else -> -1
 }
 
-private val SLEEP_MIN = listOf(0, 15, 30, 45, 60, 90, 120)
+internal val SLEEP_MIN = listOf(0, 15, 30, 45, 60, 90, 120)
 
 private enum class Panel { NONE, TRACKS, SUBSTYLE, QUALITY, SPEED, ASPECT, MENU, STEP, EPISODES, SLEEP, ARCHIVE, CLOCK }
 
@@ -679,11 +679,22 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     })
 
     var lastBackAt by remember { mutableLongStateOf(0L) }
-    fun handleBack() {
-        // Duplicate back events (key + system) must not first close the menu and right after that the stream
+    var lastBackSrc by remember { mutableIntStateOf(0) }
+    // 2.0.7: Back twice on live TV = last channel; the single Back leaves the player after BackTwice.WINDOW_MS
+    var backExit by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun handleBack(src: Int = 0) {
+        // Duplicate back events (key + system) must not first close the menu and right after that the stream.
+        // 2.0.7: while a Back twice is waiting, a real second press of the same source counts.
         val now = System.currentTimeMillis()
-        if (now - lastBackAt < 350) return
+        if (BackTwice.duplicate(now, lastBackAt, src, lastBackSrc, backExit?.isActive == true)) return
         lastBackAt = now
+        lastBackSrc = src
+        val pendingExit = backExit
+        if (pendingExit != null && pendingExit.isActive) {
+            pendingExit.cancel(); backExit = null
+            lastChannel()
+            return
+        }
         when {
             scrubTarget >= 0 -> scrubTarget = -1L
             panel != Panel.NONE -> closePanel()
@@ -694,11 +705,13 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
             controls -> controls = false
             showNextCard -> nextDismissed = true
             cur.archive != null && curItem != null -> backToLive()
+            BackTwice.active(cur.live, cur.archive != null, Boomer.enabled, lastChId, cur.itemId, zapSrc.map { it.id }) ->
+                backExit = scope.launch { delay(BackTwice.WINDOW_MS); backExit = null; onBack() }
             else -> onBack()
         }
     }
 
-    BackHandler { handleBack() }
+    BackHandler { handleBack(1) }
 
     // Phone search shows what is playing now (also after switching / next episode)
     LaunchedEffect(cur) { RemoteHub.nowTitle = cur.title; RemoteHub.nowLive = cur.live }
@@ -1385,7 +1398,11 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 val outro = seg0 != null && seg0.label.startsWith("Abspann") && hasNext
                 if (seg0 != null && !outro) PSkipPill(seg0.label + (if (!controls) "  (OK)" else "")) { skipSeg(seg0) }
                 if (outro || (showNextCard && hasNext && !controls)) {
-                    NextPill({ (dur - pos).coerceAtLeast(0L) }, AppSettings.autoNext, !controls) { playEpisode(epList[epIdx + 1]) }
+                    // 2.0.7: "Up next" card with countdown (Settings > Player can switch it off: then the 2.0.6 pill)
+                    val nextEp = epList.getOrNull(epIdx + 1)
+                    if (nextEp != null && UpNextLogic.useCard(AppSettings.upNextCard) && showNextCard)
+                        UpNextCard(nextEp, { (dur - pos).coerceAtLeast(0L) }, AppSettings.autoNext, !controls) { playEpisode(nextEp) }
+                    else NextPill({ (dur - pos).coerceAtLeast(0L) }, AppSettings.autoNext, !controls) { playEpisode(epList[epIdx + 1]) }
                 }
             }
         }

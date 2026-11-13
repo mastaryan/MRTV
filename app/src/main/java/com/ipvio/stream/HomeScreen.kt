@@ -343,6 +343,9 @@ fun HomeScreen(
     val nowChannels = remember(favLive, hist, live) {
         (favLive + hist.filter { it.kind == Kind.LIVE }).distinctBy { it.id }.ifEmpty { live.take(20) }
     }
+    // 2.0.7: "What's on now" = favorite channels with the running show; the "Live TV" row then leaves them out (no double row)
+    val whatsOn = remember(favLive, HiddenChannels.version) { WhatsOnLogic.channels(favLive) }
+    val liveRowList = remember(favLive, hist, live, whatsOn, HomeLayout.hidden) { WhatsOnLogic.liveRow(favLive, hist, live, HomeLayout.shown("nowfav")) }
     val favVod by remember(byId) { derivedStateOf { Library.favs.mapNotNull { byId[it] }.filter { it.kind != Kind.LIVE } } }
     val tileImg by produceState(emptyMap<Int, String>(), topM.size, topS.size, favVod.size, watchList.size) {
         val used = HashSet<String>()
@@ -592,7 +595,8 @@ fun HomeScreen(
                                     // Continue watching directly under the tiles: whoever watches a lot wants to continue in few clicks
                                     "resume" -> { if (resumeList.isNotEmpty()) item(key = "resume") { ResumeRow(resumeList, cardW, onResume) } }
                                     "favch" -> { if (favLive.isNotEmpty()) item(key = "favch") { ItemsRow("Meine Sender", favLive, cardW, onOpen) { onTab(3) } } }
-                                    "chnow" -> { if (nowChannels.isNotEmpty()) item(key = "chnow") { ChannelNowRow("Live TV", nowChannels, onOpen) { onTab(3) } } }
+                                    "nowfav" -> { if (whatsOn.isNotEmpty()) item(key = "nowfav") { ChannelNowRow("Was läuft gerade", whatsOn, onOpen, rowKey = "nowfav") { onTab(3) } } }
+                                    "chnow" -> { if (liveRowList.isNotEmpty()) item(key = "chnow") { ChannelNowRow("Live TV", liveRowList, onOpen) { onTab(3) } } }
                                     // Top 10 always as whole covers (independent of the picture setting)
                                     "trend" -> { if (trendItems.size >= 3) item(key = "trend") {
                                         ItemsRow("Top 10 heute", trendTop, cardW, onOpen, style = CARD_TOP10) { onBrowse(BrowseReq("Im Trend", trendItems, SORT_PLAYLIST)) }

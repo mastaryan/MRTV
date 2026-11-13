@@ -39,6 +39,8 @@ object SportAlerts {
     class Alert(val title: String, val text: String)
 
     var current by mutableStateOf<Alert?>(null)
+    /** 2.0.7: a starred game (your team / picked for the overlay) just started: corner note with "Watch" (see GameStartCard). */
+    var startNote by mutableStateOf<SportData.Game?>(null)
     var enabled by mutableStateOf(true)
     var delaySec by mutableIntStateOf(30)
     val DELAYS = listOf(0, 30, 60)
@@ -112,6 +114,7 @@ object SportAlerts {
         SportFavs.init(c)
         val last = HashMap<String, Snap>()
         val soonDone = HashSet<String>()
+        val startDone = HashSet<String>()
         coroutineScope {
             while (true) {
                 if ((enabled || miniOn) && (!SportFavs.isEmpty() || pinned.isNotEmpty())) {
@@ -138,10 +141,13 @@ object SportAlerts {
                         if (g.state == 0 && g.start - now in 0..600 && soonDone.add(id)) {
                             post(Alert(Lang.tr("Dein Team spielt gleich"), g.home.short + " – " + g.away.short + "  ·  " + sportTime(g.start)), 0)
                         }
+                        // 2.0.7: at kickoff a note with "Watch" instead of the plain popup (also when the app was opened just after kickoff)
+                        if (GameStartLogic.starts(prev?.state, g.state, g.start, now) && startDone.add(id)) {
+                            startNote = g
+                            continue
+                        }
                         if (prev == null) continue
-                        if (prev.state == 0 && g.state == 1) {
-                            post(Alert(Lang.tr("Dein Team spielt jetzt"), g.home.short + " – " + g.away.short + "  ·  " + g.league), 0)
-                        } else if (g.state == 1 && prev.state == 1 && (prev.h != h || prev.a != a)) {
+                        if (g.state == 1 && prev.state == 1 && (prev.h != h || prev.a != a)) {
                             launch { post(Alert(Lang.tr("Punkte!"), line), delaySec) }
                         }
                     }

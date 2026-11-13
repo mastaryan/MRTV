@@ -478,8 +478,8 @@ fun ChannelNowCard(item: Item, modifier: Modifier, onClick: () -> Unit) {
 
 /** Row with channel cards (home "Live TV"). */
 @Composable
-fun ChannelNowRow(title: String, list: List<Item>, onOpen: (Item) -> Unit, onAll: () -> Unit) {
-    CardRow(title, list, CARD_POSTER, onOpen, onAll, RowStates.get("${NavState.tab}|chnow"))
+fun ChannelNowRow(title: String, list: List<Item>, onOpen: (Item) -> Unit, rowKey: String = "chnow", onAll: () -> Unit) {
+    CardRow(title, list, CARD_POSTER, onOpen, onAll, RowStates.get("${NavState.tab}|$rowKey"))
 }
 
 /** Poster without text (design "Top 10 · Trending"). Without an image: title on a colored surface. */

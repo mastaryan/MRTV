@@ -64,6 +64,8 @@ object AppSettings {
     var systemKeyboard by mutableStateOf(false)
     var seekStep by mutableIntStateOf(10)
     var autoNext by mutableStateOf(true)
+    /** 2.0.7: "Up next" countdown card in the last 30 s of an episode (off = the small 2.0.6 "Next episode" pill). */
+    var upNextCard by mutableStateOf(true)
     var hideSec by mutableIntStateOf(4)
     var showEndTime by mutableStateOf(true)
     /** Time zone for program times: 0 = Germany (Berlin), 1 = time zone of the device. Many TVs are set to UTC. */
@@ -111,6 +113,7 @@ object AppSettings {
         systemKeyboard = p.getBoolean("sys_kb", false)
         seekStep = p.getInt("seek_step", 10).coerceIn(5, 120)
         autoNext = p.getBoolean("auto_next", true)
+        upNextCard = p.getBoolean("up_next_card", true)
         hideSec = p.getInt("hide_sec", 4).coerceIn(3, 15)
         showEndTime = p.getBoolean("show_end", true)
         tzMode = p.getInt("tz_mode", 0).coerceIn(0, 1)
@@ -224,6 +227,8 @@ object AppSettings {
         skipIntro = skip; showInfo = info; seekStep = step
         prefs(c).edit().putBoolean("skip_intro", skip).putBoolean("show_info", info).putInt("seek_step", step).apply()
     }
+
+    fun setUpNextCard(c: Context, on: Boolean) { upNextCard = on; prefs(c).edit().putBoolean("up_next_card", on).apply() }
 
     fun setPlayerExtra(c: Context, autoNext: Boolean, hideSec: Int, endTime: Boolean, autoSkip: Boolean) {
         this.autoNext = autoNext

@@ -44,11 +44,18 @@ open class BlockLayout(private val prefName: String, val blocks: List<LayoutBloc
     fun block(id: String): LayoutBlock? = blocks.firstOrNull { it.id == id }
     fun shown(id: String): Boolean = id !in hidden
 
-    /** Remove unknown entries, append missing ones (new blocks) at the end, the fixed block always first. */
-    private fun normalize(l: List<String>): List<String> {
+    /**
+     * Remove unknown entries, add missing ones (new blocks), the fixed block always first. 2.0.7: a new block goes right
+     * after the block it follows in [blocks] (before: at the very end, e.g. below all genre rows).
+     */
+    internal fun normalize(l: List<String>): List<String> {
         val out = ArrayList<String>()
         for (id in l) if (id != fixedId && block(id) != null && id !in out) out.add(id)
-        for (b in blocks) if (b.id != fixedId && b.id !in out) out.add(b.id)
+        blocks.forEachIndexed { i, b ->
+            if (b.id == fixedId || b.id in out) return@forEachIndexed
+            val prev = (i - 1 downTo 0).map { blocks[it].id }.firstOrNull { it in out }
+            if (prev == null) out.add(0, b.id) else out.add(out.indexOf(prev) + 1, b.id)
+        }
         if (fixedId != null) out.add(0, fixedId)
         return out
     }
@@ -84,6 +91,7 @@ private val HOME_BLOCKS = listOf(
     LayoutBlock("hero", "Große Slideshow", "Großes Bild oben mit aktuellen Filmen und Serien", fixed = true),
     LayoutBlock("tiles", "Kacheln", "Live TV, Filme, Serien, Favoriten und Meine Liste"),
     LayoutBlock("resume", "Weiterschauen", "Dort weitermachen, wo du aufgehört hast"),
+    LayoutBlock("nowfav", "Was läuft gerade", "Die laufenden Sendungen deiner Lieblingssender mit Fortschritt"),
     LayoutBlock("favch", "Meine Sender", "Deine Live-Favoriten als Reihe"),
     LayoutBlock("chnow", "Live TV gerade", "Was jetzt auf deinen Sendern läuft"),
     LayoutBlock("trend", "Top 10 heute", "Die beliebtesten Titel des Tages"),

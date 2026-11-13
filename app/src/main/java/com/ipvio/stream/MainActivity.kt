@@ -526,5 +526,17 @@ private fun AppContent() {
                 if (ch != null) { top = null; browse = null; cats = null; start(ch, ch.title, ch.url) }
             }
         }
+        // 2.0.7: a starred game starts: note with "Watch" (top right). Not over another card, the login screens or the renewal popup;
+        // dropped when one of the game's channels is already playing.
+        SportAlerts.startNote?.let { g ->
+            val hits = remember(g.key, liveAll) { runCatching { SportWatch.channels(g, HiddenChannels.visible(liveAll)) }.getOrDefault(emptyList()) }
+            if (GameStartLogic.alreadyWatching(p?.itemId, hits.map { it.id })) SideEffect { SportAlerts.startNote = null }
+            else if (remindNow == null && !adding && Renewal.popupExp == null && !Renewal.ended)
+                GameStartCard(g, hits.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 32.dp), onClose = { SportAlerts.startNote = null }) {
+                    SportAlerts.startNote = null
+                    val ch = hits.firstOrNull()
+                    if (ch != null) { top = null; browse = null; cats = null; start(ch, ch.title, ch.url) }
+                }
+        }
     }
 }
