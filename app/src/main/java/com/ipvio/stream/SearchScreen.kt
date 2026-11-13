@@ -115,7 +115,11 @@ fun SearchScreen(
     // Word suggestions for the word being typed
     val sugg = remember(SearchState.query, suggestIdx) { suggestIdx?.suggest(WordSuggest.lastWord(SearchState.query)).orEmpty() }
     // Sports hub filter: live channels that look like sports channels (the hub itself opens with the button)
-    val rl = when (fl) { 0, 3 -> rl0; 4 -> rl0.filter { SearchSport.isSport(it) }; else -> emptyList() }
+    // MR TV 2 (2.0.7): channels hidden one by one are not found
+    HiddenChannels.init(ctx)
+    val hidVer = HiddenChannels.version
+    val rlVis = remember(rl0, hidVer) { HiddenChannels.visible(rl0) }
+    val rl = when (fl) { 0, 3 -> rlVis; 4 -> rlVis.filter { SearchSport.isSport(it) }; else -> emptyList() }
     val rs = if (fl == 0 || fl == 2) rs0 else emptyList()
     // The same movie in several versions only once (the source is chosen on the detail page)
     val rmAll: List<Item> = remember(rm0) { PlaylistLogic.firstPerKey(rm0) { it.mk + "|" + it.lang } }

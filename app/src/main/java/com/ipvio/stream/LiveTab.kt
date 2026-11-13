@@ -88,6 +88,11 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val plScope = rememberCoroutineScope()
     val srcK = if (LiveSource.k in srcNames.indices && srcNames.size > 1) LiveSource.k else -1
     val live = remember(liveAll, srcK) { if (srcK < 0) liveAll else liveAll.filter { it.src == srcK } }
+    // MR TV 2 (2.0.7): channels hidden one by one are not in "All channels", the guide, search or the Live home;
+    // they stay (dimmed) in their own category, where long OK offers "Unhide"
+    HiddenChannels.init(ctx)
+    val hidVer = HiddenChannels.version
+    val liveVis = remember(live, hidVer) { HiddenChannels.visible(live) }
     val groups = remember(groupsAll, srcK) {
         if (srcK < 0) groupsAll else LinkedHashMap<String, List<Item>>().also { m ->
             for ((g, l) in groupsAll) { val f = l.filter { it.src == srcK }; if (f.isNotEmpty()) m[g] = f }
@@ -147,10 +152,10 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     LaunchedEffect(addFocusTick) { if (addFocusTick > 0) { kotlinx.coroutines.delay(300); runCatching { kbFirst.requestFocus() } } }
     // Name search in the background: typing stays smooth, the previous hits stay visible until the new ones are there
     val searchOn = sel == "SEARCH"
-    val searchRes by produceState(if (addTo != null && query.isBlank()) live else emptyList(), live, query, addTo, searchOn) {
+    val searchRes by produceState(if (addTo != null && query.isBlank()) liveVis else emptyList(), liveVis, query, addTo, searchOn) {
         if (!searchOn) return@produceState
-        value = if (addTo != null && query.isBlank()) live
-            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ChannelSearch.filter(live, query) }
+        value = if (addTo != null && query.isBlank()) liveVis
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ChannelSearch.filter(liveVis, query) }
     }
     // US locals: the chosen market's local channels, matched in the background (name, or a "Locals | City" category)
     val market = catalog?.market(LocalsKeys.codeOf(sel))
@@ -184,7 +189,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         sel == FAV_CAT -> favGroups?.flatMap { it.second } ?: favs
         sel == LocalsKeys.PICKER -> emptyList()
         market != null -> marketList
-        sel == "ALL" -> live
+        sel == "ALL" -> liveVis
         sel == "SEARCH" -> searchRes
         sel == "HOME" -> emptyList()
         LiveCats.isVirtualKey(sel) -> genres[sel].orEmpty()
@@ -219,6 +224,18 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         }
     }
     var askDelete by remember { mutableStateOf(false) }
+    // MR TV 2 (2.0.7): after hiding a channel in "All channels" the focus moves to its neighbour (the row is gone)
+    var focusAfterHide by remember { mutableStateOf<String?>(null) }
+    val hideReq = remember { FocusRequester() }
+    LaunchedEffect(focusAfterHide, hidVer) {
+        if (focusAfterHide == null) return@LaunchedEffect
+        repeat(10) {
+            kotlinx.coroutines.delay(60)
+            if (runCatching { hideReq.requestFocus() }.isSuccess) { focusAfterHide = null; return@LaunchedEffect }
+        }
+        runCatching { firstChan.requestFocus() }
+        focusAfterHide = null
+    }
     val catState = remember { LazyListState() }
     var ask by remember { mutableStateOf<NameAsk?>(null) }
     SideEffect { ContentFocus.tab = 3 }
@@ -301,7 +318,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     if (n == "GUIDE") {
                         // TV guide as in the design: starts the last watched (otherwise first) channel of the selection and opens the guide
                         CatRow("TV-Guide", -1, false, Modifier, onFocus = {}, onRight = { runCatching { firstChan.requestFocus() } }, onFav = {}, icon = AIcon.Grid) {
-                            val src = list.ifEmpty { live }
+                            val src = if (sel == "ALL" || list.isEmpty()) liveVis else list
                             val ch = History.ids.firstNotNullOfOrNull { id -> src.firstOrNull { it.id == id } } ?: src.firstOrNull()
                             if (ch != null) { ZapContext.list = src; ZapContext.key = sel; AppNav.openGuide = true; onOpen(ch) }
                         }
@@ -442,7 +459,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     }
                     val count = when {
                         n == FAV_CAT -> favs.size
-                        n == "ALL" -> live.size
+                        n == "ALL" -> liveVis.size
                         n == "HOME" -> 0
                         n == "REC" -> recs.size
                         LiveCats.isVirtualKey(n) -> genres[n]?.size ?: 0
@@ -484,7 +501,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
             }
             if (!narrow || showContent) NarrowPage(narrow, onBack = { showContent = false }) {
             if (sel == "HOME") Box(Modifier.weight(2f).fillMaxHeight().padding(end = 24.dp)) {
-                LiveHome(live, genres, favs, firstChan, onOpen = { ch, l -> ZapContext.list = l; ZapContext.key = "ALL"; onOpen(ch) })
+                LiveHome(liveVis, genres, favs, firstChan, onOpen = { ch, l -> ZapContext.list = l; ZapContext.key = "ALL"; onOpen(ch) })
             } else {
             Column(Modifier.weight(0.9f).fillMaxHeight().padding(end = 24.dp)) {
                 // Own list: rename and delete clearly visible above the channels (before only via long OK on the list)
@@ -582,8 +599,22 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         favHeads[i]?.let { SectionHead(it, raw = true) }
                         ChannelLine(
                             ch, (if (i == 0 && favCities.isEmpty()) Modifier.focusRequester(firstChan) else Modifier)
-                                .then(if (ch.id == restoreId) Modifier.focusRequester(restoreReq) else Modifier), curList,
+                                .then(if (ch.id == restoreId) Modifier.focusRequester(restoreReq) else Modifier)
+                                .then(if (ch.id == focusAfterHide) Modifier.focusRequester(hideReq) else Modifier), curList,
                             onNewList = { newList(ch.id) },
+                            hidden = hidVer >= 0 && sel != "REC" && HiddenChannels.isHidden(ch),
+                            onHide = if (sel == "REC") null else { hide ->
+                                val vs = variantsOf[ch.id].orEmpty().ifEmpty { listOf(ch) }
+                                if (hide) {
+                                    // the row leaves "All channels" / search: the focus goes to the next row (or the one above)
+                                    if (sel == "ALL" || sel == "SEARCH" || sel == "HOME") focusAfterHide = (list.getOrNull(i + 1) ?: list.getOrNull(i - 1))?.id
+                                    HiddenChannels.hide(ctx, vs)
+                                    Toast.makeText(ctx, Lang.tr("Sender ausgeblendet") + ": " + ch.title, Toast.LENGTH_SHORT).show()
+                                } else {
+                                    HiddenChannels.unhide(ctx, vs.map { it.id })
+                                    Toast.makeText(ctx, Lang.tr("Sender wieder eingeblendet") + ": " + ch.title, Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             onFocus = { focusTarget = ch },
                             variants = variantsOf[ch.id].orEmpty(),
                             onVariant = { v -> ZapContext.list = list; ZapContext.key = sel; LiveMemory.setSel(ctx, sel); onOpen(v) }
@@ -683,11 +714,18 @@ private fun CatRow(
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewList: () -> Unit, onFocus: () -> Unit = {}, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, onClick: () -> Unit) {
+private fun ChannelLine(
+    item: Item, modifier: Modifier, inList: ChList?, onNewList: () -> Unit, onFocus: () -> Unit = {}, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {},
+    hidden: Boolean = false, onHide: ((Boolean) -> Unit)? = null,
+    onClick: () -> Unit
+) {
     var f by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var askHide by remember { mutableStateOf(false) }
     Box {
-    if (menu) ChannelMenu(item, inList, onNewList, variants, onVariant) { menu = false }
+    if (menu) ChannelMenu(item, inList, onNewList, variants, onVariant,
+        hidden = hidden, onHide = onHide?.let { h -> { if (hidden) h(false) else askHide = true } }) { menu = false }
+    if (askHide && onHide != null) HideChannelDialog(item.title, onNo = { askHide = false }) { askHide = false; onHide(true) }
     val shape = RoundedCornerShape(DS.RadiusM)
     // Wait briefly before loading the guide data: rows that only fly past while scrolling are cancelled and cost nothing
     // While Up/Down is held no guide data is loaded: the row would grow by two lines and the list would re-measure while it scrolls
@@ -710,7 +748,8 @@ private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewLi
             .menuKeys(onMenu = { menu = true }, onLong = { menu = true })
             // MR TV 2: long-press opens the channel menu on touch (same as Menu / long OK)
             .combinedClickable(onClick = onClick, onLongClick = touchOnly { menu = true })
-            .padding(12.dp),
+            .padding(12.dp)
+            .then(if (hidden) Modifier.graphicsLayer { alpha = if (f) 0.75f else 0.45f }.testTag("hidden-channel") else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -739,6 +778,10 @@ private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewLi
                 if (nextE != null) Text(raw = true, text = "${hhmm(nextE.start)}  ${nextE.title}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else Text(raw = true, text = if (item.kind == Kind.LIVE) LiveCats.title(item.group) else item.group, color = Muted, fontSize = 13.sp, maxLines = 1)
         }
+        if (hidden) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            AppIcon(AIcon.EyeOff, Muted, size = 18.dp)
+            Text("Ausgeblendet", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
         if (Catchup.version >= 0 && Catchup.has(item)) AppIcon(AIcon.Catchup, Accent2, size = 20.dp)
         if (DeadLinks.isDead(item.url)) AppIcon(AIcon.Warning, DS.Gold, size = 20.dp)
         if (MobilePrefs.mobile) {
@@ -763,7 +806,11 @@ private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewLi
  * move within the list, new list. [onNewList] = null hides "New channel list" (player).
  */
 @Composable
-fun ChannelMenu(item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {}, onClose: () -> Unit) {
+fun ChannelMenu(
+    item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants: List<Item> = emptyList(), onVariant: (Item) -> Unit = {},
+    hidden: Boolean = false, onHide: (() -> Unit)? = null,
+    onClose: () -> Unit
+) {
     val ctx = LocalContext.current
     val acts = ArrayList<Triple<String, AIcon?, () -> Unit>>()
     // Bundled quality variants: pick one to play (best first)
@@ -780,7 +827,40 @@ fun ChannelMenu(item: Item, inList: ChList?, onNewList: (() -> Unit)?, variants:
         else acts.add(Triple("Zu „${l.name}“", AIcon.Plus) { ChannelLists.add(ctx, l.id, item.id) })
     }
     if (onNewList != null) acts.add(Triple("Neue Senderliste …", AIcon.Plus, onNewList))
+    // MR TV 2 (2.0.7): hide a single channel (asks first) / unhide it again
+    if (onHide != null) acts.add(Triple(if (hidden) "Sender einblenden" else "Sender ausblenden", if (hidden) AIcon.Eye else AIcon.EyeOff, onHide))
     OptionPopup(acts.map { it.first }, -1, onClose, acts.map { it.second }) { i -> onClose(); acts[i].third() }
+}
+
+/**
+ * MR TV 2 (2.0.7): "Hide this channel?" – Yes / No, with No focused, so a stray OK never hides anything.
+ */
+@Composable
+fun HideChannelDialog(name: String, onNo: () -> Unit, onYes: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onNo) { HideChannelCard(name, onNo, onYes) }
+}
+
+/** Content of [HideChannelDialog] (own function so the focus on "No" can be tested without a dialog window). */
+@Composable
+internal fun HideChannelCard(name: String, onNo: () -> Unit, onYes: () -> Unit) {
+    val noReq = remember { FocusRequester() }
+    var noFocused by remember { mutableStateOf(false) }
+    // keep asking until "No" really has the focus (the dialog window may take a moment to get it)
+    LaunchedEffect(Unit) { repeat(20) { if (noFocused) return@LaunchedEffect; runCatching { noReq.requestFocus() }; kotlinx.coroutines.delay(50) } }
+    Column(
+        Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(DS.RadiusL)).background(Surf).border(1.dp, DS.Overlay3, RoundedCornerShape(DS.RadiusL))
+            .padding(24.dp).testTag("hide-channel-dialog"),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Diesen Sender ausblenden?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(raw = true, text = name, color = Tok.TextHi, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("Er verschwindet aus „Alle Sender“, dem TV-Guide und der Suche. In seiner Kategorie bleibt er abgeblendet und lässt sich dort oder in den Einstellungen wieder einblenden.",
+            color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PillButton("Ja", Modifier.testTag("hide-yes")) { onYes() }
+            PillButton("Nein", Modifier.focusRequester(noReq).onFocusChanged { if (it.isFocused) noFocused = true }.testTag("hide-no"), light = true) { onNo() }
+        }
+    }
 }
 
 /**

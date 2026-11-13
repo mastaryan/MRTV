@@ -138,7 +138,8 @@ fun Guide(
     var showSettings by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     // Categories on the left (as in the design): current list, all channels, favorites, own lists, provider groups
-    val cats = remember(list, all, Library.favs.size, ChannelLists.lists.size) { guideCategories(list, all) }
+    HiddenChannels.init(ctx)
+    val cats = remember(list, all, Library.favs.size, ChannelLists.lists.size, HiddenChannels.version) { guideCategories(list, all) }
     var catIdx by remember { mutableIntStateOf(0) }
     val shown = cats.getOrNull(catIdx)?.items ?: list
     val catReq = remember { FocusRequester() }
@@ -183,7 +184,7 @@ fun Guide(
     LaunchedEffect(GuidePrefs.zoom) { infoE?.let { shiftFor(it) } }
 
     if (showSearch) GuideSearchDialog(
-        all,
+        HiddenChannels.visible(all),
         onPick = { ch -> showSearch = false; val p = onPickIn; if (p != null) p(ch, all) else onPick(ch) },
         onClose = { showSearch = false; GuideBack.mutedUntil = System.currentTimeMillis() + 400 }
     )
@@ -344,9 +345,10 @@ class GuideCat(val name: String, val items: List<Item>, val icon: AIcon?)
 /** Categories for the TV guide: current list (if different from all), all channels, favorites, own lists, groups. */
 fun guideCategories(list: List<Item>, all: List<Item>): List<GuideCat> {
     val out = ArrayList<GuideCat>()
-    val allIds = all.size
-    if (list.size != allIds && list.isNotEmpty()) out.add(GuideCat("Aktuelle Liste", list, AIcon.Play))
-    out.add(GuideCat("Alle Sender", all, AIcon.Grid))
+    // MR TV 2 (2.0.7): channels hidden one by one are not in "All channels" (they stay in their category)
+    val allVis = HiddenChannels.visible(all)
+    if (list.size != allVis.size && list.isNotEmpty()) out.add(GuideCat("Aktuelle Liste", list, AIcon.Play))
+    out.add(GuideCat("Alle Sender", allVis, AIcon.Grid))
     val byId = all.associateBy { it.id }
     val favs = Library.favs.mapNotNull { byId[it] }
     if (favs.isNotEmpty()) out.add(GuideCat("Favoriten", favs, AIcon.Star))

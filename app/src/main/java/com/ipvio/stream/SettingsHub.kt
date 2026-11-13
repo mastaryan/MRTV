@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.CircleShape
@@ -52,7 +53,7 @@ private val CATS = listOf(
     Cat(AIcon.Lists, "Menü", "Reihenfolge und Einträge"),
     Cat(AIcon.Play, "Player", "Spulen, Intro, Qualität, defekte Links"),
     Cat(AIcon.Music, "Ton & Untertitel", "Sprachen, CC, Untertitel-Stil"),
-    Cat(AIcon.Tag, "Hide content groups", "Countries in Live TV, provider tags"),   // MR TV 2 (2.0.6): was "Genres & Categories"
+    Cat(AIcon.Tag, "Hide content groups", "Countries, hidden channels, provider tags"),   // MR TV 2 (2.0.6): was "Genres & Categories"
     Cat(AIcon.Live, "Live-TV & Guide", "TV-Programm, Senderlisten, Erinnerungen"),
     Cat(AIcon.Download, "Account", "Subscription, login, playlists"),   // MR TV 2 (2.0.6): was "Playlists"
     Cat(AIcon.Person, "Profile", "Verlauf, Favoriten, Jugendschutz je Person"),
@@ -974,6 +975,8 @@ private fun FilterPage(ctx: Context) {
     // MR TV 2 (2.0.6): this page hides content. Countries first (Live TV), then languages and provider tags.
     Hint("Everything your login includes is shown. Use this page only if you want to hide something: it disappears everywhere right away, nothing has to be reloaded. Nothing here is turned off unless you turn it off.")
     CountryHideSection(ctx)
+    // MR TV 2 (2.0.7): single channels hidden with long OK → "Hide channel"
+    HiddenChannelsSection(ctx)
     // MR TV 2 (2.0.7): the same switches for the countries of Movies and Series (e.g. Turkish series = Turkey)
     VodCountryHideSection(ctx, Kind.MOVIE)
     VodCountryHideSection(ctx, Kind.SERIES)
@@ -1014,6 +1017,54 @@ private fun CountryHideSection(ctx: Context) {
         ToggleRow(c.name, "$n channels", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
     }
     if (ver < 0) Spacer(Modifier.height(0.dp))
+}
+
+/**
+ * MR TV 2 (2.0.7): the single Live TV channels hidden on this device, each with "Unhide", plus "Unhide all".
+ * After an Unhide the focus moves to the next row (or "Unhide all"), so the remote never loses it.
+ */
+@Composable
+private fun HiddenChannelsSection(ctx: Context) {
+    HiddenChannels.init(ctx)
+    val ver = HiddenChannels.version
+    val list = remember(ver) { HiddenChannels.entries() }
+    SectionTitle("Ausgeblendete Sender")
+    Hint("Ausgeblendete Sender fehlen in „Alle Sender“, im TV-Guide und in der Suche. In ihrer Kategorie bleiben sie abgeblendet sichtbar. Gilt nur für dieses Gerät.")
+    var cleared by remember { mutableStateOf(false) }
+    if (list.isEmpty()) {
+        // after "Unhide all" the empty note takes the focus (the buttons are gone)
+        val emptyReq = remember { FocusRequester() }
+        LaunchedEffect(cleared) { if (cleared) { repeat(8) { kotlinx.coroutines.delay(50); if (runCatching { emptyReq.requestFocus() }.isSuccess) return@LaunchedEffect } } }
+        Box(if (cleared) Modifier.focusRequester(emptyReq).focusable() else Modifier) {
+            Hint("Noch keine Sender ausgeblendet. Auf einem Sender OK gedrückt halten (am Handy: lange tippen) und „Sender ausblenden“ wählen.")
+        }
+        return
+    }
+    val reqs = remember(list.size) { List(list.size + 1) { FocusRequester() } }
+    var refocus by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(refocus, list.size) {
+        if (refocus < 0) return@LaunchedEffect
+        val i = refocus.coerceAtMost(list.size)   // list.size = "Unhide all"
+        repeat(8) { kotlinx.coroutines.delay(50); if (runCatching { reqs[i].requestFocus() }.isSuccess) { refocus = -1; return@LaunchedEffect } }
+        refocus = -1
+    }
+    val shape = RoundedCornerShape(DS.RadiusS)
+    list.forEachIndexed { i, e ->
+        Row(
+            Modifier.fillMaxWidth().widthIn(max = 760.dp).clip(shape).background(Color(0x0AFFFFFF)).padding(horizontal = 14.dp, vertical = 8.dp).testTag("hidden-ch-row"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AppIcon(AIcon.EyeOff, Muted, size = 18.dp)
+            Column(Modifier.weight(1f)) {
+                Text(raw = true, text = e.title, color = Color.White, fontSize = DS.TextBody, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (e.group.isNotBlank()) Text(raw = true, text = LiveCats.title(e.group), color = Muted, fontSize = DS.TextSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            PillButton("Wieder einblenden", Modifier.focusRequester(reqs[i]).testTag("unhide-ch"), icon = AIcon.Eye) {
+                HiddenChannels.unhide(ctx, listOf(e.id)); refocus = i
+            }
+        }
+    }
+    PillButton("Alle einblenden", Modifier.focusRequester(reqs[list.size]).testTag("unhide-all"), icon = AIcon.Eye) { cleared = true; HiddenChannels.unhideAll(ctx) }
 }
 
 /**

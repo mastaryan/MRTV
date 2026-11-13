@@ -296,9 +296,12 @@ private fun AppContent() {
 
     /** EPG (sidebar/tile): start the last watched channel (otherwise the first) and show the TV guide right away. */
     fun openEpg() {
-        val ch = History.ids.firstNotNullOfOrNull { id -> liveAll.firstOrNull { it.id == id } } ?: liveAll.firstOrNull() ?: return
+        // MR TV 2 (2.0.7): "All channels" without the channels hidden one by one
+        HiddenChannels.init(ctx)
+        val vis = HiddenChannels.visible(liveAll)
+        val ch = History.ids.firstNotNullOfOrNull { id -> vis.firstOrNull { it.id == id } } ?: vis.firstOrNull() ?: return
         AppNav.focusTab = -1
-        ZapContext.list = liveAll; ZapContext.key = "ALL"
+        ZapContext.list = vis; ZapContext.key = "ALL"
         AppNav.openGuide = true
         start(ch, ch.title, ch.url)
     }
