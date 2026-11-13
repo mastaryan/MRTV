@@ -137,7 +137,7 @@ fun SettingsHub(onAdd: () -> Unit, reload: () -> Unit) {
                 4 -> MenuPage(ctx)
                 5 -> PlayerPage(ctx)
                 6 -> AudioPage(ctx)
-                7 -> FilterPage(ctx) { page = 9 }
+                7 -> FilterPage(ctx)
                 8 -> LivePage(ctx)
                 9 -> PlaylistPage(ctx, onAdd, reload)
                 10 -> ProfilesPage(ctx) { page = -1 }
@@ -970,13 +970,12 @@ private fun SubtitlePreview(size: Int, color: Int, bg: Int, edge: Int) {
 private val OUTLINE_OFFSETS = listOf(-1.5f to 0f, 1.5f to 0f, 0f to -1.5f, 0f to 1.5f, 1f to 1f, -1f to -1f, 1f to -1f, -1f to 1f)
 
 @Composable
-private fun FilterPage(ctx: Context, onLanguages: () -> Unit) {
+private fun FilterPage(ctx: Context) {
     // MR TV 2 (2.0.6): this page hides content. Countries first (Live TV), then languages and provider tags.
     Hint("Everything your login includes is shown. Use this page only if you want to hide something: it disappears everywhere right away, nothing has to be reloaded. Nothing here is turned off unless you turn it off.")
     CountryHideSection(ctx)
-    SectionTitle("Sprachen der Inhalte")
-    Hint("Welche Sprachen geladen werden, stellst du unter „Playlists“ ein – das bestimmt, was aus der Playlist geladen wird.")
-    PillButton("Sprachen der Inhalte öffnen", icon = AIcon.Globe) { onLanguages() }
+    // MR TV 2 (2.0.7): the content language filter itself is here now (it was a button to the Account page)
+    LanguageFilterSection(ctx)
     IgnoredGroupsSection(ctx)
 }
 
@@ -1165,8 +1164,13 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit) {
     PlaylistStore.savedUrl(ctx)
     // MR TV 2 (2.0.6): subscription end date from the panel (read at every app start)
     SectionTitle("Subscription")
+    // MR TV 2 (2.0.7): the username of the active login (never the server address)
+    LoadLogic.signedInUser(PlaylistStore.lists.getOrNull(PlaylistStore.active)?.url)?.let { u ->
+        Text("Signed in as $u", raw = true, color = Color.White, fontSize = 18.sp, modifier = Modifier.testTag("acct-user"))
+    }
     Text(Renewal.label(), raw = true, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("acct-expires"))
-    Hint("To renew, see Settings > About for the payment options, then contact MR TV.", raw = true)
+    // MR TV 2 (2.0.7): no payment details here, only the gentle hint (Ryan's rule)
+    Hint("Contact MR TV to renew.", raw = true)
     if (Secrets.plainFallback) Hint("Dieses Gerät hat keinen sicheren Schlüsselspeicher: Playlist-Adressen mit Zugangsdaten werden unverschlüsselt gespeichert.")
     Text("Meine Playlists (${PlaylistStore.lists.size})", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     if (PlaylistStore.lists.size > 1) Hint("Die Hauptliste ist die Playlist, mit der die App arbeitet. „Zusätzlich anzeigen“ blendet eine weitere Playlist dazu ein; sie ersetzt die Hauptliste nicht.")
@@ -1211,7 +1215,7 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit) {
         PillButton("+ Weitere Playlist hinzufügen", light = true) { onAdd() }
         PillButton("Aktive Playlist neu laden", icon = AIcon.Refresh) { reload() }
     }
-    LanguageFilterSection(ctx)
+    // MR TV 2 (2.0.7): "Content languages" lives only on Hide content groups now (was on both pages)
     SectionTitle("Automatisch aktualisieren")
     val modes = listOf("Bei jedem Start", "Alle paar Stunden", "Täglich", "Wöchentlich", "Nur von Hand")
     SelectRow("Playlist aktualisieren", modes[General.refreshMode], modes, General.refreshMode) { General.setPlan(ctx, mode = it) }

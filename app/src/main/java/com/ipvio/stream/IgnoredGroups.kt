@@ -48,7 +48,13 @@ object IgnoredGroups {
         START.find(s)?.groupValues?.get(1)?.uppercase() ?: END.find(s)?.groupValues?.get(1)?.uppercase()
 
     /** Tag of an entry: category first, otherwise title. Empty = no tag. */
-    fun tagOf(i: Item): String = tagIn(i.group) ?: tagIn(i.title) ?: ""
+    fun tagOf(i: Item): String = foldTag(i.kind, tagIn(i.group) ?: tagIn(i.title) ?: "")
+
+    /**
+     * MR TV 2 (2.0.7): the provider tags a few series "VOD" (its movie tag), which showed as "VOD · Movies" under Series
+     * on the Hide content groups page. Under Series they count as the provider's series tag "SRS".
+     */
+    fun foldTag(kind: Kind, tag: String): String = if (kind == Kind.SERIES && tag == "VOD") "SRS" else tag
 
     fun bundleKey(kind: Kind, tag: String) = "t:" + kind.name + "|" + tag
     fun groupKey(kind: Kind, group: String) = "g:" + kind.name + "|" + group

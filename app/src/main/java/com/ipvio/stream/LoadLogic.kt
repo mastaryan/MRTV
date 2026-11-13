@@ -167,6 +167,9 @@ object LoadLogic {
         } catch (e: Exception) { null }
     }
 
+    /** MR TV 2 (2.0.7): username of the active login for Settings › Account ("Signed in as …"), never the server. */
+    fun signedInUser(url: String?): String? = url?.let { runCatching { xtreamParts(it) }.getOrNull() }?.second?.trim()?.takeIf { it.isNotEmpty() }
+
     /** Xtream access from a get.php address (for prefilling the form), otherwise null. */
     fun xtreamParts(url: String): Triple<String, String, String>? {
         val m = Regex("""^(https?://[^/?#]+)/get\.php\?(.*)$""").find(url.trim()) ?: return null

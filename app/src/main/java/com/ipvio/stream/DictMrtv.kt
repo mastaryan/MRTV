@@ -34,5 +34,6 @@ Die App öffnet sich automatisch. Das Programm lädt sonst im Hintergrund weiter
 Überspringen¦Skip
 Fehler¦Error
 Kader¦Roster¦Kadro¦Kadar¦Kadar¦Kadar¦Plantilla¦Effectif¦Rosa
+Deine Bibliothek hat {#0} Filme und Serien – die Grenze für automatische Genres liegt bei {#1}. Blende in Einstellungen > Playlists > „Sprachen der Inhalte“ die Sprachen aus, die du nicht brauchst. Danach werden die Genres im Hintergrund erkannt.¦Your library has {#0} movies and series – automatic genres work up to {#1}. Hide the languages you don't need under Settings > Hide content groups > Content languages; genres are then detected in the background.
 Konferenz¦Conference¦Konferans¦Konferencija¦Konferencija¦Конференција¦Conferencia¦Conférence¦Conference
 """
