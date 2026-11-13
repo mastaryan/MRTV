@@ -102,7 +102,7 @@ fun SportTab(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     // Game calendar (sidebar "Calendar"): the next 7 days, only games of your teams
     var calendar by remember { mutableStateOf<List<SportData.Game>>(emptyList()) }
     var calLoaded by remember { mutableStateOf(false) }
-    LaunchedEffect(sport == -3, General.sportLive, SportLeagues.off.size, SportFavs.keys.size) {
+    LaunchedEffect(sport == -3, General.sportLive, SportLeagues.off.size, SportFavs.count()) {
         if (sport != -3 || !General.sportLive) return@LaunchedEffect
         calLoaded = false
         val out = ArrayList<SportData.Game>()
@@ -270,7 +270,7 @@ fun SportTab(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
                         Text(
                             when {
                                 !General.sportLive -> "Live-Ergebnisse sind aus. Schalte sie oben ein, dann erscheint der Kalender."
-                                SportFavs.keys.isEmpty() -> "Du hast noch keine Teams gemerkt. Unter „Meine Teams“ kannst du Teams merken."
+                                SportFavs.isEmpty() -> "Du hast noch keine Teams gemerkt. Unter „Meine Teams“ kannst du Teams merken."
                                 !calLoaded && calendar.isEmpty() -> "Kalender wird geladen …"
                                 calendar.isEmpty() -> "In den nächsten 7 Tagen spielt keines deiner Teams."
                                 else -> "Spiele deiner Teams in den nächsten 7 Tagen"
@@ -292,13 +292,17 @@ fun SportTab(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
                 }
                 // My teams: teams of the shown games to remember or remove
                 if (sport == -2) item(key = "favmgr") {
-                    val teams = games.flatMap { listOf(it.home, it.away) }.distinctBy { SportFavs.key(it) }
+                    // MR TV 2 (2.0.7): a team is remembered for the league of its game (per sport)
+                    val teams = games.flatMap { g -> SportData.leagueOf(g).let { l -> listOf(g.home to l, g.away to l) } }.distinctBy { (t, l) -> (l?.path ?: "") + SportFavs.key(t) }
                     Column(verticalArrangement = Arrangement.spacedBy(dpx(10))) {
                         Text("Teams merken", color = Color.White, fontSize = spx(22), fontWeight = FontWeight.Bold)
                         Text("OK auf einem Team merkt es oder entfernt es wieder. Es erscheinen die Teams der Spiele des gewählten Tages.", color = Muted, fontSize = spx(15))
                         teams.chunked(3).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(dpx(8))) {
-                                row.forEach { t -> FilterPill((if (SportFavs.has(t)) "★ " else "") + t.short, SportFavs.has(t)) { SportFavs.toggle(ctx, t) } }
+                                row.forEach { (t, l) ->
+                                    val on = if (l != null) SportFavs.hasIn(l.path, t) else SportFavs.has(t)
+                                    FilterPill((if (on) "★ " else "") + t.short, on) { if (l != null) SportHubFavs.toggleTeam(ctx, l, t) else SportFavs.toggle(ctx, t) }
+                                }
                             }
                         }
                     }
@@ -399,7 +403,7 @@ private fun GameCard(g: SportData.Game, chans: List<Item>, modifier: Modifier, o
                     Text(raw = true, text = g.detail, color = Accent2, fontSize = spx(14), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 2 -> Text("Beendet", color = Muted, fontSize = spx(14), fontWeight = FontWeight.Bold)
-                else -> Text(hhmm(g.start), color = Accent2, fontSize = spx(15), fontWeight = FontWeight.Bold)
+                else -> Text(sportTime(g.start), color = Accent2, fontSize = spx(15), fontWeight = FontWeight.Bold)
             }
         }
         GameTeam(g.home, g.state)
@@ -467,7 +471,7 @@ private fun SportCard(s: SportLogic.Slot, modifier: Modifier, onClick: () -> Uni
             }
         }
         Text(raw = true, text = s.prog.title, color = Color.White, fontSize = spx(18), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(raw = true, text = hhmm(s.prog.start) + "–" + hhmm(s.prog.end), color = Accent2, fontSize = 14.sp)
+        Text(raw = true, text = sportTime(s.prog.start) + "–" + sportTime(s.prog.end), color = Accent2, fontSize = 14.sp)
         if (s.live) {
             val frac = ((System.currentTimeMillis() / 1000 - s.prog.start).toFloat() / (s.prog.end - s.prog.start).coerceAtLeast(1)).coerceIn(0f, 1f)
             Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(DS.Overlay3)) {

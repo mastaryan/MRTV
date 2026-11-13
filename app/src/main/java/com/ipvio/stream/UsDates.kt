@@ -12,6 +12,8 @@ object UsDates {
     const val FULL = "MM/dd/yyyy"
     /** "11/14" */
     const val SHORT = "M/d"
+    /** "7:30 PM" – MR TV 2 (2.0.7): sports always show US 12-hour times */
+    const val TIME12 = "h:mm a"
 
     fun format(pattern: String, sec: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault(), loc: java.util.Locale = java.util.Locale.US): String =
         java.text.SimpleDateFormat(pattern, loc).apply { timeZone = tz }.format(java.util.Date(sec * 1000))

@@ -209,6 +209,14 @@ private fun current(list: List<SportData.Game>): List<SportData.Game> = list.map
 
 private fun popularity(g: SportData.Game): Int = SportData.POPULAR.indexOf(g.league).let { if (it < 0) 99 else it }
 
+/** MR TV 2 (2.0.7): pure part of the featured-game choice (unit-tested). */
+internal object SportHubLogic {
+    fun <G> favoriteLive(live: List<G>, isFav: (G) -> Boolean, hasCh: (G) -> Boolean, pop: (G) -> Int): G? {
+        val favs = live.filter(isFav)
+        return favs.filter(hasCh).minByOrNull(pop) ?: favs.minByOrNull(pop)
+    }
+}
+
 /**
  * Featured game: prefer one the user can actually watch (own channel found): live favorite, live top competition,
  * then the next favorite or top game; without any channel match the same order over all games, at last the latest result.
@@ -219,6 +227,9 @@ private fun featured(games: List<SportData.Game>, hasCh: (SportData.Game) -> Boo
             ?: up.firstOrNull { SportHubFavs.isFavGame(it) } ?: up.minByOrNull { popularity(it) * 100_000L + (it.start / 60) % 100_000L }
     val live = games.filter { it.state == 1 && !it.solo }
     val up = games.filter { it.state == 0 && statusKind(it) == 0 && !it.solo }.sortedBy { it.start }
+    // MR TV 2 (2.0.7): a favorite team's game always takes the top spot while it is on (with a channel first, but
+    // even without one), ahead of any other live game
+    SportHubLogic.favoriteLive(live, { SportFavs.isFavGame(it) }, hasCh, { popularity(it) })?.let { return it }
     return pick(live.filter(hasCh), up.filter(hasCh))
         ?: pick(live, up)
         ?: games.filter { it.state == 1 }.firstOrNull()

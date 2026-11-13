@@ -34,7 +34,7 @@ class Release206Test {
     // ───── sports rail ─────
 
     @Test fun rail_az_withAll_andNewLeagues() {
-        assertEquals(listOf("All", "CBB", "CFB", "F1", "Golf", "MLB", "MLS", "NBA", "NFL", "NHL", "Soccer", "Tennis", "UFC", "WCBB", "WNBA"),
+        assertEquals(listOf("All", "CBASE", "CBB", "CFB", "CSOFT", "F1", "Golf", "MLB", "MLS", "NBA", "NFL", "NHL", "Soccer", "Tennis", "UFC", "WCBB", "WNBA"),
             SportRailLogic.entries().map { SportRailLogic.label(it) })
         assertEquals("basketball/womens-college-basketball", SportData.league("Women's College Basketball")!!.path)
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261110&groups=50",
@@ -204,9 +204,10 @@ class Release206Test {
         assertNull(LocalIp.pick(c("tun0" to "10.8.0.2", "wg0" to "10.6.0.1", "ipsec0" to "10.9.0.1", "nordvpn" to "10.5.0.2")))
     }
 
-    @Test fun remotePage_listImportSendsCode() {
+    // 2.0.7: the list import row was removed from the phone page (Ryan); nothing on the page may call /listimport any more
+    @Test fun remotePage_noListImport() {
         val p = RemoteLogic.page(1)
-        assertTrue(p.contains("/listimport?code='+encodeURIComponent(code)"))
+        assertFalse(p.contains("/listimport"))
     }
 
     // ───── renewal ─────

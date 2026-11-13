@@ -33,4 +33,6 @@ TV-Programm nicht geladen¦TV guide not loaded
 Die App öffnet sich automatisch. Das Programm lädt sonst im Hintergrund weiter.¦The app opens automatically. If it takes longer, the guide keeps loading in the background.
 Überspringen¦Skip
 Fehler¦Error
+Kader¦Roster¦Kadro¦Kadar¦Kadar¦Kadar¦Plantilla¦Effectif¦Rosa
+Konferenz¦Conference¦Konferans¦Konferencija¦Konferencija¦Конференција¦Conferencia¦Conférence¦Conference
 """

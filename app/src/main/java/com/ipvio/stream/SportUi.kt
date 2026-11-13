@@ -72,11 +72,11 @@ internal fun statusText(g: SportData.Game): String = when (statusKind(g)) {
     4 -> Lang.tr("Abgesagt")
     1 -> g.detail.ifBlank { g.clock }.ifBlank { "LIVE" }
     2 -> if (g.detail.isNotBlank() && SportData.kindOf(g) != SportData.KIND_TEAM) g.detail else Lang.tr("Beendet")
-    else -> hhmm(g.start)
+    else -> sportTime(g.start)
 }
 
 /** Day and time in the chosen time zone, e.g. "Sa 26.04. 15:00". */
-internal fun dayTime(sec: Long): String = if (sec <= 0) "" else dayLabel(sec) + " " + hhmm(sec)
+internal fun dayTime(sec: Long): String = if (sec <= 0) "" else dayLabel(sec) + " " + sportTime(sec)
 
 /** Team color from ESPN ("c8102e") or null. */
 internal fun teamColor(hex: String?): Color? = try {
@@ -319,7 +319,7 @@ internal fun MatchCard(g: SportData.Game, hasChan: Boolean, modifier: Modifier =
 internal fun MatchRow(g: SportData.Game, hasChan: Boolean, timeFirst: Boolean = false, onClick: () -> Unit) {
     FRow(onClick) {
         Box(Modifier.width(dpx(150))) {
-            if (timeFirst && g.state == 0 && statusKind(g) == 0) Text(raw = true, text = hhmm(g.start), color = Accent2, fontSize = spx(17), fontWeight = FontWeight.Bold)
+            if (timeFirst && g.state == 0 && statusKind(g) == 0) Text(raw = true, text = sportTime(g.start), color = Accent2, fontSize = spx(17), fontWeight = FontWeight.Bold)
             else MatchStatus(g)
         }
         if (g.solo) {
@@ -507,7 +507,7 @@ internal fun LazyListScope.standingsItems(grp: SportStandings.Group, mark: Strin
         FRow({ onTeam?.invoke(r.team) }) {
             Text(raw = true, text = r.rank, color = if (me) Accent2 else Muted, fontSize = spx(15), fontWeight = FontWeight.Bold, modifier = Modifier.width(dpx(28)))
             TeamName(r.team, 0, Modifier.weight(1f), logoSize = 26)
-            if (SportFavs.has(r.team)) AppIcon(AIcon.Star, DS.Gold, size = dpx(16))
+            if (SportFavs.hasAny(r.team)) AppIcon(AIcon.Star, DS.Gold, size = dpx(16))
             r.cells.forEach { c -> Text(raw = true, text = c, color = if (me) Accent2 else Tok.TextHi, fontSize = spx(15), fontWeight = if (me) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.End, modifier = Modifier.width(dpx(62))) }
         }
     }
@@ -554,7 +554,7 @@ internal fun MatchHeader(g: SportData.Game, logo: Int = 96) {
             if (long) {
                 Text(raw = true, text = g.home.score ?: "", color = Tok.TextHi, fontSize = spx(20), fontWeight = FontWeight.ExtraBold)
                 Text(raw = true, text = g.away.score ?: "", color = Tok.TextHi, fontSize = spx(20), fontWeight = FontWeight.ExtraBold)
-            } else Text(raw = true, text = if (g.state == 0) hhmm(g.start) else scoreLine(g), color = Tok.TextHi, fontSize = spx(54), fontWeight = FontWeight.ExtraBold)
+            } else Text(raw = true, text = if (g.state == 0) sportTime(g.start) else scoreLine(g), color = Tok.TextHi, fontSize = spx(54), fontWeight = FontWeight.ExtraBold)
             val info = listOf(if (g.state == 0) dayLabel(g.start) else "", g.venue).filter { it.isNotBlank() }.joinToString(" · ")
             if (info.isNotBlank()) Text(raw = true, text = info, color = Muted, fontSize = spx(15), maxLines = 1)
         }

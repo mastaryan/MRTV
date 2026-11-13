@@ -66,14 +66,14 @@ object SportData {
     class Sport(val key: String, val label: String)
 
     val SPORTS = listOf(
-        Sport("cbb", "CBB"), Sport("cfb", "CFB"), Sport("f1", "F1"), Sport("golf", "Golf"),
+        Sport("cbase", "CBASE"), Sport("cbb", "CBB"), Sport("cfb", "CFB"), Sport("csoft", "CSOFT"), Sport("f1", "F1"), Sport("golf", "Golf"),
         Sport("mlb", "MLB"), Sport("mls", "MLS"), Sport("nba", "NBA"), Sport("nfl", "NFL"), Sport("nhl", "NHL"),
         Sport("soccer", "Soccer"), Sport("tennis", "Tennis"), Sport("ufc", "UFC"), Sport("wcbb", "WCBB"), Sport("wnba", "WNBA")
     )
 
     /** Long names of the rail's short labels (Leagues tab headings, accessibility). */
     val SPORT_LONG = mapOf(
-        "cbb" to "College Basketball", "cfb" to "College Football", "wcbb" to "Women's College Basketball",
+        "cbb" to "College Basketball", "cfb" to "College Football", "cbase" to "College Baseball", "csoft" to "College Softball", "wcbb" to "Women's College Basketball",
         "f1" to "Formula 1", "mls" to "MLS", "soccer" to "Soccer"
     )
 
@@ -97,6 +97,9 @@ object SportData {
         League("College Football", "football/college-football", "American Football", "cfb"),
         League("NHL", "hockey/nhl", "Eishockey", "nhl"),
         League("MLB", "baseball/mlb", "Baseball", "mlb"),
+        // MR TV 2 (2.0.7): NCAA Division I baseball and softball (ESPN sends every game of the day without a groups filter)
+        League("College Baseball", "baseball/college-baseball", "Baseball", "cbase", leaders = false),
+        League("College Softball", "baseball/college-softball", "Baseball", "csoft", leaders = false),
         League("ATP", "tennis/atp", "Tennis", "tennis", KIND_TENNIS),
         League("WTA", "tennis/wta", "Tennis", "tennis", KIND_TENNIS),
         League("Formula 1", "racing/f1", "Motorsport", "f1", KIND_RACE),
@@ -518,7 +521,13 @@ object SportData {
 
 /** Favorite teams (per profile). Key = normalized team name. Details for the hub (logo, league) are in [SportHubFavs]. */
 object SportFavs {
+    /** Favorite teams by name only (saved before 2.0.7, or where no league is known): count in every sport. */
     val keys = mutableStateListOf<String>()
+    /**
+     * MR TV 2 (2.0.7): favorite teams per league ("<league path>::<name>"), so Kentucky saved under College Basketball
+     * and under College Football are two favorites and removing one keeps the other.
+     */
+    val scoped = mutableStateListOf<String>()
     private var inited = false
     private fun prefs(c: Context) = Profiles.sp(c, "ipvio_sportfavs")
 
@@ -526,17 +535,83 @@ object SportFavs {
         if (inited) return
         inited = true
         keys.addAll((prefs(c).getString("k", "") ?: "").split("|").filter { it.isNotBlank() })
+        scoped.addAll((prefs(c).getString("sk", "") ?: "").split("\n").filter { it.isNotBlank() })
+    }
+
+    private fun persist(c: Context) {
+        prefs(c).edit().putString("k", keys.joinToString("|")).putString("sk", scoped.joinToString("\n")).apply()
     }
 
     fun key(t: SportData.Team) = SportData.norm(t.name)
+    fun scopedKey(path: String, t: SportData.Team) = SportFavLogic.scoped(path, key(t))
+    /** Saved by name (old favorite) – true in every sport. */
     fun has(t: SportData.Team) = t.name.isNotBlank() && key(t) in keys
-    fun isFavGame(g: SportData.Game) = !g.solo && (has(g.home) || has(g.away))
+    /** Favorite in this league (or an old name-only favorite). */
+    fun hasIn(path: String?, t: SportData.Team) = t.name.isNotBlank() && (has(t) || (path != null && scopedKey(path, t) in scoped))
+    /** Favorite in any league (star in lists without a league context). */
+    fun hasAny(t: SportData.Team) = t.name.isNotBlank() && (has(t) || key(t).let { k -> scoped.any { SportFavLogic.nameOf(it) == k } })
+    fun isFavGame(g: SportData.Game): Boolean {
+        if (g.solo) return false
+        val path = SportData.leagueOf(g)?.path
+        return hasIn(path, g.home) || hasIn(path, g.away)
+    }
+    fun isEmpty() = keys.isEmpty() && scoped.isEmpty()
+    fun count() = keys.size + scoped.size
 
     fun toggle(c: Context, t: SportData.Team) {
         init(c)
         val k = key(t)
         if (!keys.remove(k)) keys.add(k)
-        prefs(c).edit().putString("k", keys.joinToString("|")).apply()
+        persist(c)
+    }
+
+    /** Toggle [t] as a favorite of league [path]. An old name-only favorite is removed (it was shown as saved here). */
+    fun toggleIn(c: Context, path: String, t: SportData.Team) {
+        init(c)
+        val sk = scopedKey(path, t)
+        when {
+            scoped.remove(sk) -> {}
+            keys.remove(key(t)) -> {}
+            else -> scoped.add(sk)
+        }
+        persist(c)
+    }
+
+    /** Moves old name-only favorites whose league is known ([known] = name key → league path) to per-league favorites. */
+    fun migrate(c: Context, known: Map<String, String>) {
+        init(c)
+        val r = SportFavLogic.migrate(keys.toList(), scoped.toList(), known)
+        if (r.first == scoped.toList() && r.second == keys.toList()) return
+        scoped.clear(); scoped.addAll(r.first)
+        keys.clear(); keys.addAll(r.second)
+        persist(c)
+    }
+
+    internal fun resetForTest() { inited = false; keys.clear(); scoped.clear() }
+}
+
+/** MR TV 2 (2.0.7): pure helpers for per-league team favorites (unit-tested). */
+object SportFavLogic {
+    const val SEP = "::"
+    fun scoped(path: String, nameKey: String) = path + SEP + nameKey
+    fun nameOf(scopedKey: String) = scopedKey.substringAfter(SEP)
+    fun pathOf(scopedKey: String) = scopedKey.substringBefore(SEP)
+
+    /**
+     * Old favorites were saved by name only, plus a Team Center entry with the league it was saved from.
+     * Returns (scoped, remaining name-only): a name with a known league becomes that league's favorite; names without
+     * a known league stay name-only (they keep matching every sport, as before).
+     */
+    fun migrate(global: List<String>, scoped: List<String>, known: Map<String, String>): Pair<List<String>, List<String>> {
+        val outScoped = scoped.toMutableList()
+        val left = ArrayList<String>()
+        for (k in global) {
+            val p = known[k]
+            if (p.isNullOrBlank()) { left.add(k); continue }
+            val sk = scoped(p, k)
+            if (sk !in outScoped) outScoped.add(sk)
+        }
+        return outScoped to left
     }
 }
 

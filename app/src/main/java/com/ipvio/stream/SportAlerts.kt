@@ -114,9 +114,9 @@ object SportAlerts {
         val soonDone = HashSet<String>()
         coroutineScope {
             while (true) {
-                if ((enabled || miniOn) && (SportFavs.keys.isNotEmpty() || pinned.isNotEmpty())) {
+                if ((enabled || miniOn) && (!SportFavs.isEmpty() || pinned.isNotEmpty())) {
                     val ymd = SportData.ymd(0, General.zone())
-                    val favOn = SportFavs.keys.isNotEmpty()
+                    val favOn = !SportFavs.isEmpty()
                     // Leagues of your teams plus the leagues of the games picked by hand
                     val leagues = ((if (favOn) SportData.LEAGUES.filter { it.kind == SportData.KIND_TEAM } else emptyList()) +
                         pinned.mapNotNull { SportData.league(it.substringBefore('|')) }).distinct()
@@ -136,7 +136,7 @@ object SportAlerts {
                         val line = g.home.short + " " + (h ?: 0) + " : " + (a ?: 0) + " " + g.away.short
                         if (!enabled) continue
                         if (g.state == 0 && g.start - now in 0..600 && soonDone.add(id)) {
-                            post(Alert(Lang.tr("Dein Team spielt gleich"), g.home.short + " – " + g.away.short + "  ·  " + hhmm(g.start)), 0)
+                            post(Alert(Lang.tr("Dein Team spielt gleich"), g.home.short + " – " + g.away.short + "  ·  " + sportTime(g.start)), 0)
                         }
                         if (prev == null) continue
                         if (prev.state == 0 && g.state == 1) {

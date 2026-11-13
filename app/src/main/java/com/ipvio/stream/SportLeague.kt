@@ -313,14 +313,23 @@ object SportHubFavs {
         val p = prefs(c)
         leagues.addAll((p.getString("l", "") ?: "").split("|").filter { it.isNotBlank() })
         sports.addAll((p.getString("s", "") ?: "").split("|").filter { it.isNotBlank() })
+        // MR TV 2 (2.0.7): entries are keyed per league ("<path>::<name>"). Entries saved before 2.0.7 were keyed by name
+        // only; they move to their league here (one time), together with the name-only favorite in SportFavs.
+        val known = HashMap<String, String>()
+        var migrated = false
         (p.getString("t", "") ?: "").split("\n").forEach { line ->
             val x = line.split("\t")
-            if (x.size >= 6) teams[x[0]] = TeamFav(x[0], x[1], x[2], x[3].ifBlank { null }, x[4], x[5])
+            if (x.size >= 6) {
+                val path = x[4]
+                val k = if (path.isNotBlank() && !x[0].contains(SportFavLogic.SEP)) { migrated = true; known[x[0]] = path; SportFavLogic.scoped(path, x[0]) } else x[0]
+                teams[k] = TeamFav(k, x[1], x[2], x[3].ifBlank { null }, path, x[5])
+            }
         }
         (p.getString("p", "") ?: "").split("\n").forEach { line ->
             val x = line.split("\t")
             if (x.size >= 4) players.add(PlayerFav(x[0], x[1], x[2], x[3].ifBlank { null }))
         }
+        if (migrated) { SportFavs.migrate(c, known); save(c) }
     }
 
     private fun clean(s: String?) = (s ?: "").replace("\t", " ").replace("\n", " ")
@@ -333,13 +342,15 @@ object SportHubFavs {
             .apply()
     }
 
-    fun isTeam(t: SportData.Team) = SportFavs.has(t)
+    /** MR TV 2 (2.0.7): favorite in this league (sport) – Kentucky in College Basketball is not Kentucky in College Football. */
+    fun isTeam(l: SportData.League, t: SportData.Team) = SportFavs.hasIn(l.path, t)
 
     fun toggleTeam(c: android.content.Context, l: SportData.League, t: SportData.Team) {
         init(c)
-        SportFavs.toggle(c, t)
-        val k = SportFavs.key(t)
-        if (SportFavs.has(t)) teams[k] = TeamFav(k, t.name, t.short, t.logo, l.path, t.id) else teams.remove(k)
+        SportFavs.toggleIn(c, l.path, t)
+        val k = SportFavs.scopedKey(l.path, t)
+        teams.remove(SportFavs.key(t))   // old name-only entry
+        if (SportFavs.hasIn(l.path, t)) teams[k] = TeamFav(k, t.name, t.short, t.logo, l.path, t.id) else teams.remove(k)
         save(c)
     }
 
@@ -355,14 +366,16 @@ object SportHubFavs {
     fun toggleSport(c: android.content.Context, key: String) { init(c); if (!sports.remove(key)) sports.add(key); save(c) }
 
     /** Favorite teams for display: with details if known, otherwise only the name (saved before the hub existed). */
-    fun teamList(): List<TeamFav> = SportFavs.keys.map { k -> teams[k] ?: TeamFav(k, k, k, null, "", "") }
+    fun teamList(): List<TeamFav> =
+        SportFavs.scoped.map { k -> teams[k] ?: SportFavLogic.nameOf(k).let { n -> TeamFav(k, n, n, null, SportFavLogic.pathOf(k), "") } } +
+            SportFavs.keys.map { k -> teams[k] ?: TeamFav(k, k, k, null, "", "") }
 
     fun isFavGame(g: SportData.Game): Boolean {
         val l = SportData.leagueOf(g)
         return SportFavs.isFavGame(g) || (l != null && (sports.contains(l.sport) || leagues.contains(l.path))) || sports.contains(g.catName)
     }
 
-    fun isEmpty() = SportFavs.keys.isEmpty() && leagues.isEmpty() && sports.isEmpty() && players.isEmpty()
+    fun isEmpty() = SportFavs.isEmpty() && leagues.isEmpty() && sports.isEmpty() && players.isEmpty()
 }
 
 /** News per league (ESPN news). Only headline, short text and image; the article itself is not loaded. */
@@ -450,7 +463,7 @@ internal fun HubTeams(hub: HubCtx, sport: String?, onSport: (String?) -> Unit) {
                 else -> teams.chunked(6).forEachIndexed { i, row ->
                     item(key = "r$i") {
                         Row(horizontalArrangement = Arrangement.spacedBy(dpx(14))) {
-                            row.forEach { t -> LogoTile(t.name, t.logo, t.abbr, marked = SportFavs.has(t)) { cur?.let { c -> hub.nav.open(HubPage.Team(c, t)) } } }
+                            row.forEach { t -> LogoTile(t.name, t.logo, t.abbr, marked = cur?.let { c -> SportFavs.hasIn(c.path, t) } ?: SportFavs.hasAny(t)) { cur?.let { c -> hub.nav.open(HubPage.Team(c, t)) } } }
                         }
                     }
                 }
@@ -667,9 +680,11 @@ internal fun TeamCenterPage(l: SportData.League, t: SportData.Team, hub: HubCtx)
     val standings by produceState<List<SportStandings.Group>?>(null, l.path) { value = SportStandings.fetch(l) }
     val det = d
     val myGroup = standings.orEmpty().firstOrNull { g -> g.rows.any { it.team.id == t.id } }
+    // MR TV 2 (2.0.7): "Table" is "Conference" on US team pages (soccer keeps "Table"); "Squad" reads "Roster" (DictMrtv)
+    val groupTab = if (l.path.startsWith("soccer/")) "Tabelle" else "Konferenz"
     val tabs = ArrayList<String>().apply {
         add("Übersicht")
-        if (myGroup != null) add("Tabelle")
+        if (myGroup != null) add(groupTab)
         if (det != null) {
             if (det.next.isNotEmpty()) add("Spielplan")
             if (det.last.isNotEmpty()) add("Ergebnisse")
@@ -689,11 +704,11 @@ internal fun TeamCenterPage(l: SportData.League, t: SportData.Team, hub: HubCtx)
                     color = Muted, fontSize = spx(15), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 HubTabs(tabs, cur, first) { tab = it }
             }
-            FavoriteButton(SportHubFavs.isTeam(t)) { SportHubFavs.toggleTeam(ctx, l, SportData.Team(t.name, t.short, t.abbr, logo, null, false, null, t.color, t.id)) }
+            FavoriteButton(SportHubFavs.isTeam(l, t)) { SportHubFavs.toggleTeam(ctx, l, SportData.Team(t.name, t.short, t.abbr, logo, null, false, null, t.color, t.id)) }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = dpx(30)), verticalArrangement = Arrangement.spacedBy(dpx(4))) {
             when (cur) {
-                "Tabelle" -> myGroup?.let { standingsItems(it, t.id) { x -> if (x.id != t.id) hub.nav.open(HubPage.Team(l, x)) } }
+                groupTab -> myGroup?.let { standingsItems(it, t.id) { x -> if (x.id != t.id) hub.nav.open(HubPage.Team(l, x)) } }
                 "Spielplan" -> items(det?.next.orEmpty(), key = { "n" + it.key }) { g -> UpcomingRow(g, hub) }
                 "Ergebnisse" -> items(det?.last.orEmpty(), key = { "r" + it.key }) { g -> ResultRow(g.start, g.home.short, g.home.logo, g.away.short, g.away.logo, scoreLine(g).takeIf { it != "vs" }.orEmpty()) { hub.open(g) } }
                 "Kader" -> {
@@ -754,7 +769,7 @@ internal fun TeamCenterPage(l: SportData.League, t: SportData.Team, hub: HubCtx)
                                             TeamLogo(opp.logo, opp.abbr, dpx(34))
                                             Text(raw = true, text = (if (n.home.id == t.id) "vs " else "@ ") + opp.short, color = Tok.TextHi, fontSize = spx(17), fontWeight = FontWeight.Bold)
                                         }
-                                        Text(raw = true, text = hhmm(n.start), color = Accent2, fontSize = spx(22), fontWeight = FontWeight.ExtraBold)
+                                        Text(raw = true, text = sportTime(n.start), color = Accent2, fontSize = spx(22), fontWeight = FontWeight.ExtraBold)
                                     }
                                 }
                             }
