@@ -20,7 +20,18 @@ import java.io.File
 @Config(sdk = [35], application = android.app.Application::class)
 class CrashWebhook207Test {
     private val configured = File("../crash.properties").exists() || !System.getenv("MRTV_CRASH_WEBHOOK_URL").isNullOrBlank()
-    private val live = System.getenv("MRTV_CRASH_LIVE") == "1" || File("/tmp/mrtv-crash-live").exists()
+    private val live get() = Live.on
+
+    /**
+     * The live tests post to the REAL crash webhook, so they are off by default and opt-in only: env MRTV_CRASH_LIVE=1,
+     * or the flag file /tmp/mrtv-crash-live, which is used up (deleted) by the run that reads it – a forgotten file
+     * can never make later test runs post again. Normal test runs only check the scrambled BuildConfig values.
+     */
+    private object Live {
+        val on: Boolean by lazy {
+            System.getenv("MRTV_CRASH_LIVE") == "1" || File("/tmp/mrtv-crash-live").let { f -> f.exists() && f.delete() }
+        }
+    }
 
     @Test fun reporterIsOn_whenTheBuildHasTheWebhook() {
         assumeTrue("no crash webhook configured on this machine", configured)
