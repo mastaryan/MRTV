@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -670,6 +672,14 @@ private fun LazyListScope.leaderItems(c: SportLeaders.Category, l: SportData.Lea
 
 // ───────────────────────── Team Center ─────────────────────────
 
+/** Fantasy projection and points of one roster line; a dash where there is no value yet. */
+@Composable
+private fun FantasyCells(line: SportFantasy.Line) {
+    Text(raw = true, text = SportFantasy.fmt(line.proj), color = Tok.TextMid, fontSize = spx(15), textAlign = TextAlign.End, modifier = Modifier.width(dpx(96)).testTag("fantasy-proj"))
+    Text(raw = true, text = SportFantasy.fmt(line.actual), color = if (line.actual != null) Accent2 else Muted, fontSize = spx(16), fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.End, modifier = Modifier.width(dpx(96)).testTag("fantasy-pts"))
+}
+
 @Composable
 internal fun TeamCenterPage(l: SportData.League, t: SportData.Team, hub: HubCtx) {
     val ctx = LocalContext.current
@@ -694,6 +704,27 @@ internal fun TeamCenterPage(l: SportData.League, t: SportData.Team, hub: HubCtx)
     }
     var tab by remember { mutableStateOf("Übersicht") }
     val cur = if (tab in tabs) tab else "Übersicht"
+    // 2.0.7: fantasy points on the Roster tab only (NFL PPR, NBA points). Loaded when the tab opens, refreshed only
+    // while the team plays; any failure leaves fantasy = null and the columns simply are not there.
+    val onRoster = cur == "Kader"
+    var games by remember(t.id) { mutableStateOf<List<SportData.Game>>(emptyList()) }
+    LaunchedEffect(det) { if (det != null) games = det.last + det.next }
+    var fTick by remember(t.id) { mutableStateOf(0) }
+    val fantasy by produceState<SportFantasy.Table?>(null, t.id, onRoster, fTick, games) {
+        if (onRoster && det != null && SportFantasy.kindOf(l.path) != 0) SportFantasy.fetch(l.path, t.id, games)?.let { value = it }
+    }
+    LaunchedEffect(t.id, onRoster, fantasy != null) {
+        if (!onRoster || fantasy == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(SportFantasy.LIVE_MS)
+            val nowS = System.currentTimeMillis() / 1000
+            // live, or a game that should have started in the last 4 hours: new scores/states, then new points
+            if (SportFantasy.live(games) || games.any { it.state == 0 && it.start in (nowS - 4 * 3600)..nowS }) {
+                SportTeamData.fetch(l, t)?.let { games = it.last + it.next }
+                fTick++
+            }
+        }
+    }
     val first = remember { FocusRequester() }
     val logo = t.logo ?: myGroup?.rows?.firstOrNull { it.team.id == t.id }?.team?.logo
     HubPageFrame(t.name, l.name, { hub.nav.pop() }, first) {
@@ -715,14 +746,40 @@ internal fun TeamCenterPage(l: SportData.League, t: SportData.Team, hub: HubCtx)
                     if (det != null && det.coach.isNotBlank()) item(key = "coach") {
                         FRow { Text("Trainer", color = Muted, fontSize = spx(15), modifier = Modifier.width(dpx(110))); Text(raw = true, text = det.coach, color = Tok.TextHi, fontSize = spx(16)) }
                     }
+                    val fan = fantasy
+                    if (fan != null) {
+                        item(key = "fhead") {
+                            val (h1, h2) = SportFantasy.heads(fan.kind)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = dpx(16), vertical = dpx(4)).testTag("fantasy-head"), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (fan.kind == SportFantasy.NFL) "Fantasy-Punkte · PPR" else "Fantasy-Punkte", color = Accent2, fontSize = spx(14), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(h1, color = Muted, fontSize = spx(13), textAlign = TextAlign.End, modifier = Modifier.width(dpx(96)))
+                                Text(h2, color = Muted, fontSize = spx(13), textAlign = TextAlign.End, modifier = Modifier.width(dpx(96)))
+                            }
+                        }
+                        fan.dst?.let { d ->
+                            item(key = "fdst") {
+                                FRow {
+                                    Text(raw = true, text = "D/ST", color = Accent2, fontSize = spx(16), fontWeight = FontWeight.Bold, modifier = Modifier.width(dpx(50)))
+                                    TeamLogo(logo, t.abbr, dpx(34))
+                                    Text(raw = true, text = t.short.ifBlank { t.name } + " D/ST", color = Tok.TextHi, fontSize = spx(16), modifier = Modifier.weight(1f), maxLines = 1)
+                                    FantasyCells(d)
+                                }
+                            }
+                        }
+                    }
                     items(det?.roster.orEmpty(), key = { "p" + it.id + it.name }) { p ->
                         FRow({ if (p.id.isNotBlank()) hub.nav.open(HubPage.Player(l, p.id, p.name)) }) {
                             Text(raw = true, text = p.jersey, color = Accent2, fontSize = spx(16), fontWeight = FontWeight.Bold, modifier = Modifier.width(dpx(50)))
                             TeamLogo(p.photo, "", dpx(34))
-                            Text(raw = true, text = p.name, color = Tok.TextHi, fontSize = spx(16), modifier = Modifier.weight(1f), maxLines = 1)
+                            Text(raw = true, text = p.name, color = Tok.TextHi, fontSize = spx(16), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(raw = true, text = p.pos, color = Muted, fontSize = spx(15), modifier = Modifier.width(dpx(60)))
-                            Text(raw = true, text = p.extra, color = Muted, fontSize = spx(14), maxLines = 1)
+                            Text(raw = true, text = p.extra, color = Muted, fontSize = spx(14), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = if (fan != null) Modifier.widthIn(max = dpx(200)) else Modifier)
                             if (SportHubFavs.hasPlayer(p.id)) AppIcon(AIcon.Star, DS.Gold, size = dpx(16))
+                            if (fan != null) {
+                                val line = fan.byId[p.id]
+                                if (line != null) FantasyCells(line) else Spacer(Modifier.width(dpx(192)))
+                            }
                         }
                     }
                 }
