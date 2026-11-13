@@ -91,6 +91,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 
 data class PlayReq(
@@ -262,6 +263,12 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     var stalls by remember { mutableStateOf(emptyList<Long>()) }
     var readyOnce by remember { mutableStateOf(false) }
     var lastSeekT by remember { mutableLongStateOf(0L) }
+    // MR TV 2 (2.0.7): reopen at the same position after a dropped connection (see PlayRecovery); last position seen while playing
+    var reopens by remember { mutableIntStateOf(0) }
+    var lastReopenAt by remember { mutableLongStateOf(0L) }
+    var lastGoodPos by remember { mutableLongStateOf(0L) }
+    var wdTries by remember { mutableIntStateOf(0) }
+    var stuck by remember { mutableStateOf(false) }
     // Notice at the top (source switched, device/quality) for a few seconds
     var notice by remember { mutableStateOf(req.note) }
     // Started from an own channel list/favorites: show this selection in channel switching, otherwise the channel's category
@@ -313,7 +320,39 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
 
     fun openChannels() { focusedCh = curItem; showCats = false; chanCat = playCat; showChannels = true }
 
-    fun togglePlay() { if (player.isPlaying) player.pause() else player.play() }
+    /**
+     * MR TV 2 (2.0.7): movie/episode/catch-up/recording opened again at [at] with a fresh connection (a Stalker
+     * address is fetched again: it is valid only briefly). Keeps pause/play as it was. Ignored if the title changed meanwhile.
+     */
+    fun reopenAt(at: Long, forUrl: String = cur.url) {
+        if (cur.live && cur.archive == null) return
+        if (cur.url != forUrl) return
+        val keep = player.playWhenReady
+        lastReopenAt = System.currentTimeMillis()
+        stuck = false
+        scope.launch {
+            val url = if (StalkerLogic.isItem(forUrl)) StalkerApi.resolve(ctx, forUrl) else forUrl
+            if (cur.url != forUrl) return@launch
+            if (url == null) { msg = "Das Portal hat keine Abspiel-Adresse geliefert. Später erneut versuchen."; buffering = false; return@launch }
+            resolvedUrl = url
+            if (!openStream(player, url, at)) { msg = PlayerLogic.MSG_FORMAT; buffering = false; return@launch }
+            player.playWhenReady = keep
+            pos = at; lastGoodPos = at; pError = false
+        }
+    }
+
+    /** Play/pause. 2.0.7: decided by playWhenReady (a pause while buffering after a seek is kept); after an error or a hang: try again. */
+    fun togglePlay() {
+        when (PlayRecovery.toggle(player.playWhenReady, !cur.live && (player.playerError != null || stuck))) {
+            PlayRecovery.Toggle.RETRY -> {
+                reopens = 0; wdTries = 0; msg = null
+                player.playWhenReady = true
+                reopenAt(PlayRecovery.resumeAt(player.currentPosition, lastGoodPos, player.duration))
+            }
+            PlayRecovery.Toggle.PAUSE -> player.pause()
+            PlayRecovery.Toggle.PLAY -> player.play()
+        }
+    }
 
     // Springen: Einzeldruck = eingestellte Sprungweite. Halten beschleunigt in Stufen (Schnellspulen).
     // Several jumps are collected and executed only after a short pause.
@@ -333,9 +372,15 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
 
     // MR TV 2 (2.0.7): normal skips land exactly; long jumps (held key, number keys) snap to the nearest key frame,
     // which resumes much faster on TV sticks. Live/catch-up always exact.
-    fun smartSeek(t: Long, from: Long = player.currentPosition) {
+    // 2.0.7: the target stays inside the title and is exact near the end (a key frame behind the end would end the
+    // title); after an error the title is opened again at the target instead of a seek that goes nowhere.
+    fun smartSeek(t0: Long, from: Long = player.currentPosition) {
+        val d = player.duration.let { if (it > 0) it else 0L }
+        val t = if (cur.live && cur.archive == null) t0 else PlayRecovery.clampSeek(t0, d)
+        if (!cur.live) lastGoodPos = t
+        if (!cur.live && (player.playerError != null || stuck)) { reopens = 0; wdTries = 0; msg = null; reopenAt(t); return }
         player.setSeekParameters(
-            if (cur.live || cur.archive != null || VodBuffer.exactSeek(from, t)) androidx.media3.exoplayer.SeekParameters.EXACT
+            if (PlayRecovery.exactSeek(cur.live || cur.archive != null, from, t, d)) androidx.media3.exoplayer.SeekParameters.EXACT
             else androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC
         )
         player.seekTo(t)
@@ -660,18 +705,23 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     DisposableEffect(Unit) {
         // If the player hangs in buffering for a long time (dead connection without an error): reconnect up to twice
         var bufSince = 0L
-        var wdTries = 0
         val tick = object : Runnable {
             override fun run() {
                 saveProgress()
                 val nowT = System.currentTimeMillis()
                 if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady && !pError) {
                     if (bufSince == 0L) bufSince = nowT
-                    else if (nowT - bufSince > (if (cur.live) 15_000L else 30_000L) && (cur.live || wdTries < 2)) {
+                    else if (if (cur.live) nowT - bufSince > 15_000L else PlayRecovery.watchdogDue(bufSince, nowT, wdTries)) {
                         // Live: reconnect without limit (like a receiver), movie/series: twice
                         wdTries++; bufSince = nowT
                         msg = if (cur.live) "Verbindung hängt – neuer Versuch ($wdTries)" else "Verbindung hängt – neuer Versuch ($wdTries/2)"
-                        if (cur.live && cur.archive == null) LiveTimeshift.reconnect(player) else player.prepare()
+                        // 2.0.7: movie/series reopen at the position (prepare() does nothing while the player is buffering)
+                        if (cur.live && cur.archive == null) LiveTimeshift.reconnect(player)
+                        else reopenAt(PlayRecovery.resumeAt(player.currentPosition, lastGoodPos, player.duration))
+                    } else if (!cur.live && wdTries >= PlayRecovery.WATCHDOG_TRIES && nowT - bufSince > PlayRecovery.WATCHDOG_VOD_MS && !stuck) {
+                        // 2.0.7: still hanging after both tries: a clear note instead of an endless spinner (OK = try again)
+                        stuck = true
+                        msg = "Verbindung unterbrochen. Bitte erneut versuchen."
                     }
                 } else {
                     bufSince = 0L
@@ -720,6 +770,21 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 // and keep playing (picture and position stay). Never discard the whole source just because the audio fails.
                 if (decoder && audioFallback()) return
                 val liveNow = cur.live && cur.archive == null
+                // 2.0.7: it played before (the link works): connection dropped, token expired during a long pause, seek
+                // into a dead connection – open it again at the same position instead of failing
+                // Paused (e.g. a long pause and the server closed the connection): nothing to show now – the title
+                // is opened again at its position as soon as the viewer presses play (togglePlay)
+                val act = PlayRecovery.onError(liveNow, status, readyOnce, decoder, player.playWhenReady, reopens)
+                if (act == PlayRecovery.OnError.WAIT_FOR_PLAY) { msg = null; return }
+                if (act == PlayRecovery.OnError.REOPEN) {
+                    reopens++
+                    val n = reopens
+                    val at = PlayRecovery.resumeAt(player.currentPosition, lastGoodPos, player.duration)
+                    val forUrl = cur.url
+                    msg = "Verbindung unterbrochen – neuer Versuch ($n/3)"
+                    h.postDelayed({ reopenAt(at, forUrl) }, PlayRecovery.reopenDelayMs(n))
+                    return
+                }
                 if (retries < (if (liveNow) 50 else 3) && !isPermanentHttp(status) && !decoder) {
                     retries++
                     msg = if (liveNow) "Verbindung unterbrochen – neuer Versuch ($retries)" else "Verbindung unterbrochen – neuer Versuch ($retries/3)"
@@ -727,7 +792,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     h.postDelayed({ if (liveNow) LiveTimeshift.reconnect(player) else player.prepare() }, minOf(1500L * retries, 15_000L))
                 } else {
                     // Finally failed: remember the link (only if the link is the cause) and try another source
-                    if (cur.archive == null && DeadLinkLogic.counts(status, decoder, DeviceCaps.online(ctx))) DeadLinks.fail(ctx, cur.url, DeadLinkLogic.permanent(status))
+                    if (cur.archive == null && !readyOnce && DeadLinkLogic.counts(status, decoder, DeviceCaps.online(ctx))) DeadLinks.fail(ctx, cur.url, DeadLinkLogic.permanent(status))
                     if (switchSource(if (decoder) "Format nicht abspielbar" else "Quelle gestört", sameFirst = !decoder)) { pError = false; msg = null }
                     else if (cur.archive != null) msg = "Diese Sendung ist im Archiv des Anbieters nicht abrufbar.  Zurück = Live-Sender."
                     else { msg = Lang.tr(playbackErrorText(e.errorCode, status, cur.live, TlsFallback.isHostMismatch(e))) + "  " + Lang.tr("Zurück mit der Zurück-Taste."); if (Boomer.enabled) boomerFail = true }
@@ -738,7 +803,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 if (state == Player.STATE_BUFFERING || state == Player.STATE_READY) pError = false
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
-                    msg = null; retries = 0; boomerFail = false
+                    msg = null; retries = 0; boomerFail = false; stuck = false
                     if (player.duration > 0 && player.currentPosition < player.duration - 3000) endGuard = ""
                     if (!readyOnce) { readyOnce = true; DeadLinks.ok(ctx, cur.url) }
                 }
@@ -762,6 +827,14 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                         liveEnds++
                         msg = "Stream beendet – verbinde neu …"
                         h.postDelayed({ LiveTimeshift.reconnect(player) }, 800L)
+                    } else if (PlayRecovery.reopenAtEnd(cur.live, lastGoodPos, player.duration, reopens)) {
+                        // 2.0.7: "ended" long before the end = the server closed the connection: continue where it stopped
+                        reopens++
+                        val n = reopens
+                        val at = PlayRecovery.resumeAt(lastGoodPos, lastGoodPos, player.duration)
+                        val forUrl = cur.url
+                        msg = "Verbindung unterbrochen – neuer Versuch ($n/3)"
+                        h.postDelayed({ reopenAt(at, forUrl) }, PlayRecovery.reopenDelayMs(n))
                     } else onEnded()
                 }
             }
@@ -854,6 +927,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
 
     LaunchedEffect(cur.url) {
         readyOnce = false; stalls = emptyList()
+        reopens = 0; wdTries = 0; stuck = false; lastGoodPos = cur.startMs.coerceAtLeast(0L)
         retries = 0; msg = null; boomerFail = false; buffering = true; segs = emptyList(); pos = 0; dur = 0; buffered = 0
         infoFor = ""; info = null; badges = emptyList(); nextDismissed = false
         if (cur.live) bannerTick++
@@ -888,6 +962,10 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 pos = player.currentPosition
                 dur = player.duration.coerceAtLeast(0)
                 buffered = player.bufferedPosition
+                // 2.0.7: last position seen while really playing/ready (where a reopen continues); reopen counter
+                // starts again after a while of smooth playback
+                if (player.playbackState == Player.STATE_READY && player.playerError == null && scrubTarget < 0) lastGoodPos = pos
+                if (reopens > 0 && player.isPlaying && System.currentTimeMillis() - lastReopenAt > PlayRecovery.REOPEN_RESET_MS) reopens = 0
                 // Some servers never report the end: move to the next episode myself shortly before the end
                 if (!cur.live && cur.archive == null && hasNext && AppSettings.autoNext && !nextDismissed && dur > 0 && dur - pos in 0..700L && player.isPlaying) onEnded()
             }
@@ -1055,7 +1133,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 }
                 when {
                     k == Key.MediaPlayPause || k == Key.Spacebar -> { togglePlay(); true }
-                    k == Key.MediaPlay -> { player.play(); true }
+                    k == Key.MediaPlay -> { if (!cur.live && (player.playerError != null || stuck)) togglePlay() else player.play(); true }
                     k == Key.MediaPause -> { player.pause(); true }
                     k == Key.MediaFastForward && !cur.live -> { stepSeek(1); true }
                     k == Key.MediaRewind && !cur.live -> { stepSeek(-1); true }
@@ -1106,7 +1184,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                                 true
                             }
                             else {
-                                val was = player.isPlaying
+                                val was = player.playWhenReady && player.playerError == null && !stuck
                                 togglePlay()
                                 flash = Flash(if (was) PIcon.Pause else PIcon.Play, null)
                                 if (was) { focusSeek = false; controls = true }
@@ -1148,6 +1226,9 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 }
             },
             update = { v ->
+                // 2.0.7: movies/series keep the last picture while the title is opened again at its position
+                // (reconnect after a long pause, source switch) instead of going black; Live TV stays as it was
+                v.setKeepContentOnPlayerReset(!cur.live)
                 // apply only if something really changed (saves work on every redraw)
                 val styleKey = "$am|${AppSettings.subSize}|${AppSettings.subColor}|${AppSettings.subBg}|${AppSettings.subEdge}"
                 if (v.tag != styleKey) {
@@ -1516,8 +1597,9 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                                     }
                                     PRoundButton(
                                         Modifier.focusRequester(playBtn), size = PT.BtnPrimary,
-                                        label = if (playing) "Pause" else "Abspielen", onLabel = setLabel, onClick = { togglePlay() }
-                                    ) { PlayerIcon(if (playing) PIcon.Pause else PIcon.Play, it, size = 32.dp) }
+                                        // 2.0.7: what a press will do (pause also while it is buffering), see togglePlay
+                                        label = if (pWhenReady && !pError) "Pause" else "Abspielen", onLabel = setLabel, onClick = { togglePlay() }
+                                    ) { PlayerIcon(if (pWhenReady && !pError) PIcon.Pause else PIcon.Play, it, size = 32.dp) }
                                     PRoundButton(label = "$stepS Sekunden vor", onLabel = setLabel, onClick = { stepSeek(1, fromBar = false) }) { c ->
                                         Box(contentAlignment = Alignment.Center) {
                                             PlayerIcon(PIcon.Forward, c, size = 30.dp)
