@@ -155,12 +155,23 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // US locals: the chosen market's local channels, matched in the background (name, or a "Locals | City" category)
     val market = catalog?.market(LocalsKeys.codeOf(sel))
     var marketLoading by remember { mutableStateOf(false) }
-    val marketList by produceState(emptyList<Item>(), market, live) {
+    // MR TV 2 (2.0.7): results are cached per city and playlist, and saved cities are matched in the background as soon
+    // as Live TV opens, so a saved city usually shows its channels at once
+    val marketList by produceState(market?.let { LocalMatcher.cached(it, live) } ?: emptyList<Item>(), market, live) {
+        val m = market ?: run { value = emptyList(); return@produceState }
+        LocalMatcher.cached(m, live)?.let { value = it; marketLoading = false; return@produceState }
         value = emptyList()
-        val m = market ?: return@produceState
         marketLoading = true
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LocalMatcher.channels(m, live, { it.title }, { it.group }) }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LocalMatcher.channelsCached(m, live, { it.title }, { it.group }) }
         marketLoading = false
+    }
+    val savedCodes = savedMkts.map { it.code }
+    LaunchedEffect(live, savedCodes) {
+        if (live.isEmpty() || savedMkts.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)   // let the tab draw first
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            for (m in savedMkts) runCatching { LocalMatcher.channelsCached(m, live, { it.title }, { it.group }) }
+        }
     }
     // Favorites with saved markets: favorite channels grouped under their market, the rest below
     val favGroups = remember(favs, savedMkts) { if (savedMkts.isEmpty()) null else LocalMatcher.groupFavorites(savedMkts, favs) { it.title } }

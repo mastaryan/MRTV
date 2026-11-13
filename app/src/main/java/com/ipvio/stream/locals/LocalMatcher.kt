@@ -17,8 +17,16 @@ object LocalMatcher {
     private val PREFIX = setOf("US", "USA", "UNITED STATES", "LOCAL", "LOCALS", "HD", "FHD", "SD", "4K", "UHD", "TV", "CH", "CHANNEL")
     private val SUFFIX = setOf("TV", "DT", "HD", "LD", "CD", "CA", "FHD", "SD", "UHD", "4K")
 
-    fun norm(s: String) = " " + s.uppercase().replace(Regex("[^A-Z0-9]+"), " ").trim() + " "
-    private fun hasWord(n: String, w: String) = norm(w).trim().let { it.isNotEmpty() && n.contains(" $it ") }
+    // MR TV 2 (2.0.7): faster saved-city loading. The regexes used to be compiled again for every channel × station
+    // (tens of thousands of times per city); now they are compiled once and cached, and cheap text checks run first.
+    private val NON_ALNUM = Regex("[^A-Z0-9]+")
+    private val wordCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val callCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+
+    fun norm(s: String) = " " + s.uppercase().replace(NON_ALNUM, " ").trim() + " "
+    /** [w] normalized and padded (" ABC "), or "" if nothing is left; cached because the word lists are fixed. */
+    private fun padded(w: String): String = wordCache.getOrPut(w) { norm(w).trim().let { if (it.isEmpty()) "" else " $it " } }
+    private fun hasWord(n: String, w: String) = padded(w).let { it.isNotEmpty() && n.contains(it) }
     private fun netFromName(n: String): LocalNet? = ORDER.firstOrNull { net -> net.words.any { hasWord(n, it) } }
     private fun city(m: Market, n: String) = m.cities.any { hasWord(n, it) } ||
         m.ambiguousCities.any { a -> hasWord(n, a) && (m.states.any { s -> hasWord(n, s) } || m.stateNames.any { s -> hasWord(n, s) }) }
@@ -31,7 +39,9 @@ object LocalMatcher {
      * with a TV suffix or channel number next to it, a network word, one of the market's cities, or on its own.
      */
     private fun callIn(m: Market, n: String, call: String): Boolean {
-        val hit = Regex("""\s$call((\s?(TV|DT|HD|LD|CD|CA))?(\s?\d{1,2})?)\s""").find(n) ?: return false
+        if (!n.contains(call)) return false
+        val re = callCache.getOrPut(call) { Regex("""\s$call((\s?(TV|DT|HD|LD|CD|CA))?(\s?\d{1,2})?)\s""") }
+        val hit = re.find(n) ?: return false
         if (call !in WORDLIKE || hit.groupValues[1].isNotBlank()) return true
         val rest = n.trim().split(' ').filter { it.isNotEmpty() && it != call && it !in PREFIX && it !in SUFFIX }
         return rest.isEmpty() || netFromName(n) != null || city(m, n)
@@ -60,6 +70,29 @@ object LocalMatcher {
                 ?.sortedWith(compareBy({ stationKey(m, it.third) }, { quality(it.third) }, { norm(it.third).length }))
                 ?.map { it.second }?.distinct()?.let { Group(net, it) }
         }
+    }
+
+    /**
+     * MR TV 2 (2.0.7): [channels] with a small in-memory cache per market and channel list, so opening a saved city a
+     * second time (or after the background warm-up in Live TV) is instant. The cache is keyed by the list object, so a
+     * reloaded playlist is matched again.
+     */
+    private class CacheKey(val code: Int, val list: Any, val size: Int) {
+        override fun equals(other: Any?) = other is CacheKey && other.code == code && other.list === list && other.size == size
+        override fun hashCode() = code * 31 + System.identityHashCode(list)
+    }
+    private val resultCache = object : LinkedHashMap<CacheKey, List<Any?>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, List<Any?>>?) = size > 12
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> cached(m: Market, all: List<T>): List<T>? = synchronized(resultCache) { resultCache[CacheKey(m.code, all, all.size)] as List<T>? }
+
+    fun <T> channelsCached(m: Market, all: List<T>, name: (T) -> String, category: ((T) -> String)? = null): List<T> {
+        cached(m, all)?.let { return it }
+        val r = channels(m, all, name, category)
+        synchronized(resultCache) { resultCache[CacheKey(m.code, all, all.size)] = r }
+        return r
     }
 
     /** Flat list in [group] order. */
