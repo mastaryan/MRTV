@@ -39,11 +39,13 @@ import androidx.compose.ui.window.Dialog
  * your own channel list, in this order:
  *  1. chosen by hand ("Assign channel", [SportFix]),
  *  2. TV guide: a show on one of your channels around the start time whose title names both teams (or the race / tournament),
- *  3. channel name: the channel itself names both teams (event channels of some providers).
+ *  3. channel name: the channel itself names both teams (event channels of some providers),
+ *  4. MR TV 2 (2.0.7) team channel: a channel in a category named after the game's league (NBA, NFL, NHL, MLB, college)
+ *     whose name is one of the two teams ("NBA BOSTON CELTICS" in "USA NBA"), labeled "Team channel".
  * No URL is ever built; playing uses the normal player.
  */
 object SportWatch {
-    /** [why]: 0 = chosen by hand, 1 = TV guide, 2 = channel name. [show] = matching show title. */
+    /** [why]: 0 = chosen by hand, 1 = TV guide, 2 = channel name, 3 = team channel. [show] = matching show title. */
     class Hit(val ch: Item, val why: Int, val show: String)
 
     /** Sports shows from the TV guide (now and the next 48 h), computed by the hub once a minute. */
@@ -95,12 +97,94 @@ object SportWatch {
             if (timeOk && showMatches(g, s.prog.title + " " + s.prog.desc)) out.add(Hit(s.ch, 1, s.prog.title))
         }
         SportData.channelsFor(g, sportChannels(live)).forEach { out.add(Hit(it, 2, "")) }
+        teamChannels(g, live).forEach { out.add(Hit(it, 3, "")) }
         val r = out.distinctBy { it.ch.id }
         synchronized(cache) { if (cache.size > 800) cache.clear(); cache[g.key] = sig to r }
         return r
     }
 
     fun channels(g: SportData.Game, live: List<Item>): List<Item> = resolve(g, live).map { it.ch }
+
+    // ───── MR TV 2 (2.0.7): team channels ─────
+
+    private val COLLEGE = setOf("ncaa", "ncaaf", "ncaab", "ncaam", "ncaaw", "college", "cfb", "cbb")
+    private val LEAGUE_WORDS: Map<String, Set<String>> = mapOf(
+        "NBA" to setOf("nba"), "NFL" to setOf("nfl"), "NHL" to setOf("nhl"), "MLB" to setOf("mlb"),
+        "College Football" to COLLEGE, "College Basketball" to COLLEGE, "Women's College Basketball" to COLLEGE,
+        "College Baseball" to COLLEGE, "College Softball" to COLLEGE
+    )
+
+    /** Words a category name must contain to be this game's league category (null = league without team channels). */
+    fun leagueWords(g: SportData.Game): Set<String>? = LEAGUE_WORDS[g.league]
+
+    private fun isCollege(g: SportData.Game) = LEAGUE_WORDS[g.league] === COLLEGE
+
+    /** Does a category name name the league ("|NA| USA NBA" → nba; "USA WNBA" is not NBA)? */
+    fun groupNamesLeague(group: String, words: Set<String>): Boolean = SportData.normCached(group).split(' ').any { it in words }
+
+    private val leagueCache = HashMap<String, Pair<Int, List<Item>>>()
+
+    /** Channels of the league's own categories (all of them, in playlist order). */
+    fun leagueChannels(g: SportData.Game, live: List<Item>): List<Item> {
+        val words = leagueWords(g) ?: return emptyList()
+        val k = words.sorted().joinToString(",")
+        val sig = System.identityHashCode(live) * 31 + live.size
+        synchronized(leagueCache) { leagueCache[k]?.let { if (it.first == sig) return it.second } }
+        val byGroup = HashMap<String, Boolean>()
+        val r = live.filter { byGroup.getOrPut(it.group) { groupNamesLeague(it.group, words) } }
+        synchronized(leagueCache) { if (leagueCache.size > 20) leagueCache.clear(); leagueCache[k] = sig to r }
+        return r
+    }
+
+    // An event channel names a game ("Chiefs at Falcons", "Knicks vs Bucks", "Brewers x Rays", "@"): never a team channel
+    private val EVENT = Regex("""\s(vs|v|at|x)\s""")
+
+    /** Is [title] (a channel of the league category) the channel of [t]? */
+    fun isTeamChannel(t: SportData.Team, title: String, college: Boolean, words: Set<String>): Boolean {
+        if (title.contains('@')) return false
+        val n = SportData.normCached(title)
+        if (EVENT.containsMatchIn(" $n ")) return false
+        // Pro teams: nickname ("Celtics"), full name or a distinctive last word – never the city alone ("Chicago" would
+        // also find the White Sox for a Cubs game)
+        if (!college) return proKeys(t).any { SportData.has(n, it) }
+        // College: "Michigan" is also in "Michigan State", so only the full name ("Michigan Wolverines") counts, or a
+        // channel that is exactly the school once the league words and "HD"-style tags are left out
+        val full = SportData.norm(t.name)
+        if (full.length >= 3 && SportData.has(n, full)) return true
+        val rest = n.split(' ').filter { it.isNotEmpty() && it !in words && it !in TAGS && !it.all(Char::isDigit) }.joinToString(" ")
+        val short = SportData.norm(t.short)
+        return short.length >= 3 && rest == short
+    }
+    private fun proKeys(t: SportData.Team): List<String> {
+        val full = SportData.norm(t.name)
+        val out = arrayListOf(SportData.norm(t.short), full)
+        val last = full.split(' ').lastOrNull().orEmpty()
+        if (last.length >= 5) out.add(last)
+        return out.filter { it.length >= 3 && it !in GENERIC_TEAM }.distinct()
+    }
+    private val GENERIC_TEAM = setOf("united", "city", "club", "the")
+    private val TAGS = setOf("hd", "fhd", "uhd", "sd", "lq", "hq", "4k", "us", "usa", "live", "tv")
+
+    /** Channels of either team in the league's categories (home team first). */
+    fun teamChannels(g: SportData.Game, live: List<Item>): List<Item> {
+        if (g.solo || SportData.kindOf(g) != SportData.KIND_TEAM) return emptyList()
+        val words = leagueWords(g) ?: return emptyList()
+        val pool = leagueChannels(g, live)
+        if (pool.isEmpty()) return emptyList()
+        val college = isCollege(g)
+        val home = pool.filter { isTeamChannel(g.home, it.title, college, words) }
+        val away = pool.filter { isTeamChannel(g.away, it.title, college, words) }
+        return (home + away).distinctBy { it.id }
+    }
+
+    /**
+     * "Assign channel" list: both teams' channels first, then the rest of the league category, then the other sports
+     * channels (all channels when the playlist has none).
+     */
+    fun pickerOrder(g: SportData.Game, live: List<Item>): List<Item> {
+        val sports = live.filter { SportLogic.isSportChannel(it) }.ifEmpty { live }
+        return (teamChannels(g, live) + leagueChannels(g, live) + sports).distinctBy { it.id }
+    }
 }
 
 /** Watch Live page: the event, all matching channels with reason and availability, play, assign by hand. */
@@ -134,6 +218,7 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
                         val why = when (h.why) {
                             0 -> Lang.tr("Von dir zugeordnet")
                             1 -> Lang.tr("Laut TV-Guide") + ": " + h.show
+                            3 -> Lang.tr("Teamsender")
                             else -> Lang.tr("Sendername passt")
                         }
                         Text(raw = true, text = why, color = Muted, fontSize = spx(14), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -148,10 +233,14 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
     if (pick) ChannelPicker(g, hub.live, { pick = false }) { id -> SportFix.set(ctx, g, id); pick = false }
 }
 
-/** Choose a channel by hand (sports channels first, all channels if the playlist has none). */
+/**
+ * Choose a channel by hand. 2.0.7: both teams' channels and the league's category on top, then the other sports
+ * channels (all channels if the playlist has none).
+ */
 @Composable
 internal fun ChannelPicker(g: SportData.Game, live: List<Item>, onClose: () -> Unit, onPick: (String) -> Unit) {
-    val pool = remember(live) { live.filter { SportLogic.isSportChannel(it) }.ifEmpty { live } }
+    val pool = remember(live, g.key) { SportWatch.pickerOrder(g, live) }
+    val teamIds = remember(live, g.key) { SportWatch.teamChannels(g, live).map { it.id }.toSet() }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Dialog(onDismissRequest = onClose) {
@@ -166,7 +255,8 @@ internal fun ChannelPicker(g: SportData.Game, live: List<Item>, onClose: () -> U
                 itemsIndexed(pool, key = { i, c -> c.id + "#" + i }) { i, c ->
                     FRow({ onPick(c.id) }, req = if (i == 0) first else null) {
                         TeamLogo(c.logo, c.title.take(2), dpx(30))
-                        Text(raw = true, text = c.title, color = Color.White, fontSize = spx(16), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(raw = true, text = c.title, color = Color.White, fontSize = spx(16), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (c.id in teamIds) Text("Teamsender", color = Accent2, fontSize = spx(13), fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

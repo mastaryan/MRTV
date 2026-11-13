@@ -51,4 +51,5 @@ Wieder einblenden¦Unhide¦Göster¦Prikaži¦Prikaži¦Prikaži¦Mostrar¦Affic
 Alle einblenden¦Unhide all¦Hepsini göster¦Prikaži sve¦Prikaži sve¦Prikaži sve¦Mostrar todos¦Tout afficher¦Mostra tutti¦Alles tonen
 Ausgeblendete Sender fehlen in „Alle Sender“, im TV-Guide und in der Suche. In ihrer Kategorie bleiben sie abgeblendet sichtbar. Gilt nur für dieses Gerät.¦Hidden channels don't appear in All channels, the TV guide or search. They stay, dimmed, in their own category. This applies to this device only.
 Noch keine Sender ausgeblendet. Auf einem Sender OK gedrückt halten (am Handy: lange tippen) und „Sender ausblenden“ wählen.¦No hidden channels yet. Hold OK on a channel (on a phone: long-press it) and choose "Hide channel".
+Teamsender¦Team channel¦Takım kanalı¦Kanal tima¦Kanal momčadi¦Kanal tima¦Canal del equipo¦Chaîne de l'équipe¦Canale della squadra¦Teamzender
 """
