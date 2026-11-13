@@ -25,4 +25,14 @@ class Account207Test {
         val m = Item("2", Kind.MOVIE, "Some Movie", null, "u", null, "VOD | Mixed")
         assertEquals("VOD", IgnoredGroups.tagOf(m))
     }
+
+    @Test fun accountHintIsTranslated() {
+        I18nCore.load(DictA, DictB, DictC, DictD, DictE, DictF, DictG, DictH, DictI, DictJ, DictK, DictMrtv)
+        I18nCore.loadColumn(I18nCore.CODES.indexOf("nl"), DictNl1, DictNl2, DictNl3, DictNl4, DictNl5)
+        val de = "Zugangsdaten werden nur auf diesem Gerät gespeichert und hier nicht angezeigt. Es ist immer eine Playlist aktiv. Mit „Zur Hauptliste machen“ wechselst du die Liste."
+        assertEquals("Login details are stored only on this device and not shown here. One playlist is always active. Use “Make main list” to switch lists.", I18nCore.translate(de, 1))
+        for (li in 1 until I18nCore.CODES.size) assertNotEquals(de, I18nCore.translate(de, li))
+        assertEquals("Conferenza", I18nCore.translate("Konferenz", I18nCore.CODES.indexOf("it")))
+        assertEquals("Conferentie", I18nCore.translate("Konferenz", I18nCore.CODES.indexOf("nl")))
+    }
 }
