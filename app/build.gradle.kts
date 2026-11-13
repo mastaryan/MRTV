@@ -20,9 +20,6 @@ val crashProps = Properties().apply {
     val f = rootProject.file("crash.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-fun buildSecret(name: String): String =
-    ((project.findProperty(name) as String?) ?: System.getenv(name) ?: crashProps.getProperty(name) ?: "")
-        .trim().replace("\\", "\\\\").replace("\"", "\\\"")
 
 // MR TV 2: built-in Xtream server (users then only enter username and password). Order: -P property, environment,
 // "server.properties" (ignored by Git, see server.properties.example). Unset = normal IPVIO login with server field.
@@ -39,6 +36,10 @@ val serverUrl: String =
 val obfKey: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
 val obfData: ByteArray = serverUrl.toByteArray(Charsets.UTF_8).mapIndexed { i, b -> (b.toInt() xor obfKey[i % obfKey.size].toInt() xor (i * 31 and 0xFF)).toByte() }.toByteArray()
 fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+// MR TV 2 (2.0.7): the crash webhook URL and key are scrambled the same way (own fresh key per build), see CrashObf
+fun obf(plain: String, key: ByteArray): ByteArray = plain.toByteArray(Charsets.UTF_8).mapIndexed { i, b -> (b.toInt() xor key[i % key.size].toInt() xor (i * 31 and 0xFF)).toByte() }.toByteArray()
+fun rawSecret(name: String): String = ((project.findProperty(name) as String?) ?: System.getenv(name) ?: crashProps.getProperty(name) ?: "").trim()
+val crashKey: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
 
 // Release signing from "keystore.properties" (ignored by Git, see docs/RELEASE.md). Every release MUST be signed with the
 // same key: only then does Android install an update over the old version and keep history, favorites and settings.
@@ -77,8 +78,10 @@ android {
         // (env MRTV_CRASH_WEBHOOK_URL / MRTV_CRASH_WEBHOOK_KEY, -P properties, or the git-ignored crash.properties).
         // The key is sent as "Authorization: Bearer <key>".
         // Unset = reporter off. Never commit these values.
-        buildConfigField("String", "CRASH_WEBHOOK_URL", "\"${buildSecret("MRTV_CRASH_WEBHOOK_URL")}\"")
-        buildConfigField("String", "CRASH_WEBHOOK_KEY", "\"${buildSecret("MRTV_CRASH_WEBHOOK_KEY")}\"")
+        // MR TV 2 (2.0.7): no longer plain text in the APK – XORed with a fresh per-build key and stored as hex (CrashObf).
+        buildConfigField("String", "CRASH_U", "\"${hex(obf(rawSecret("MRTV_CRASH_WEBHOOK_URL"), crashKey))}\"")
+        buildConfigField("String", "CRASH_A", "\"${hex(obf(rawSecret("MRTV_CRASH_WEBHOOK_KEY"), crashKey))}\"")
+        buildConfigField("String", "CRASH_K", "\"${hex(crashKey)}\"")
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${secretId("GOOGLE_CLIENT_ID")}\"")
         buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"${secretId("GOOGLE_CLIENT_SECRET")}\"")
     }
@@ -102,10 +105,10 @@ android {
         release {
             if (hasKeystore) signingConfig = signingConfigs.getByName("release")
             optimization {
-                // Off: the shrunk release build (12.7 MB) did not start on the device. Turn back on only together with
-                // keep rules in src/main/keepRules and a test on a real device.
-                enable = false
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // MR TV 2 (2.0.7): on. The 2.0.x attempt (packageScope only, no keep rules) did not start on the device;
+                // now full R8 with src/main/keepRules/mrtv2.keep (app code kept as is, no renaming). Test on a real device
+                // before every release; R8's mapping and usage reports are in app/build/outputs/mapping/release/.
+                enable = true
             }
         }
     }

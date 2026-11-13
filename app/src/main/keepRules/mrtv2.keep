@@ -1,0 +1,28 @@
+# MR TV 2 (2.0.7): R8 code shrinking turned on (it was off since 2.0.x because a shrunk build did not start).
+# Strategy: shrink and optimize the libraries, but keep the app's own code as written. That is the low-risk setting:
+#  - nothing in com.ipvio.stream is removed or renamed, so reflection, Compose previews and enum lookups keep working;
+#  - no renaming anywhere, so crash reports (CrashReporter, Diagnostics, the webhook) keep readable class names and
+#    "File.kt:line" frames, and the app's own error texts that show e.javaClass.simpleName stay meaningful.
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.ipvio.stream.** { *; }
+
+# Optional FFmpeg audio decoder (Jellyfin media3-ffmpeg-decoder): loaded by reflection in SoftAudio.kt and called
+# from native code (JNI), so it is kept whole.
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+
+# Media3 renderers / extractors / data sources created by reflection inside Media3 (its own consumer rules cover
+# these; kept explicitly as a second safety net).
+-keep class androidx.media3.exoplayer.DefaultRenderersFactory { *; }
+-keep class * extends androidx.media3.exoplayer.Renderer { <init>(...); }
+-keep class androidx.media3.exoplayer.hls.HlsMediaSource$Factory { *; }
+-keep class androidx.media3.exoplayer.dash.DashMediaSource$Factory { *; }
+
+# WorkManager instantiates workers by class name (scheduled playlist refresh).
+-keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
+
+# OkHttp optional platform classes
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

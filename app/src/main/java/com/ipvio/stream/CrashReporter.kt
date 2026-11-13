@@ -31,7 +31,11 @@ object CrashReporter {
         private set
     private var dir: File? = null
 
-    val enabled: Boolean get() = BuildConfig.CRASH_WEBHOOK_URL.isNotBlank()
+    // MR TV 2 (2.0.7): webhook URL and key are decoded at runtime (scrambled in BuildConfig, see CrashObf)
+    private val webhookUrl: String by lazy { ServerObf.decode(BuildConfig.CRASH_U, BuildConfig.CRASH_K).trim() }
+    private val webhookKey: String by lazy { ServerObf.decode(BuildConfig.CRASH_A, BuildConfig.CRASH_K).trim() }
+
+    val enabled: Boolean get() = webhookUrl.isNotBlank()
 
     @Synchronized
     fun crumb(msg: String) {
@@ -99,10 +103,10 @@ object CrashReporter {
 
     private fun post(body: String): Boolean {
         if (!enabled) return false
-        val rb = Request.Builder().url(BuildConfig.CRASH_WEBHOOK_URL)
+        val rb = Request.Builder().url(webhookUrl)
             .header("User-Agent", "MRTV2/" + BuildConfig.VERSION_NAME)
             .post(body.toRequestBody("application/json".toMediaType()))
-        if (BuildConfig.CRASH_WEBHOOK_KEY.isNotBlank()) rb.header("Authorization", "Bearer " + BuildConfig.CRASH_WEBHOOK_KEY)
+        if (webhookKey.isNotBlank()) rb.header("Authorization", "Bearer " + webhookKey)
         return runCatching { Net.base.newCall(rb.build()).execute().use { it.isSuccessful } }.getOrDefault(false)
     }
 
