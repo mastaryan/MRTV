@@ -5,7 +5,7 @@ package com.ipvio.stream
  * Guarantees: every area occurs exactly once, "Start" (0) and "Settings" (5) can never be hidden.
  */
 object MenuLogic {
-    const val COUNT = 11
+    const val COUNT = 12
     const val HOME = 0
     const val SEARCH = 4
     const val SETTINGS = 5
@@ -17,8 +17,10 @@ object MenuLogic {
     const val VERLAUF = 9
     /** Round 20: Sports – running and upcoming sports shows, sports channels. */
     const val SPORT = 10
+    /** 2.0.7: News – network families, other news channels, top stories, local news. Sits right under Sports. */
+    const val NEWS = 11
     /** Wie im Entwurf: Home, Live TV, Filme, Serien, EPG, Favoriten, Meine Liste, (Suche), Einstellungen. */
-    val DEFAULT_ORDER = listOf(0, 3, 1, 2, SPORT, EPG, FAVS, MYLIST, VERLAUF, SEARCH, 5)
+    val DEFAULT_ORDER = listOf(0, 3, 1, 2, SPORT, NEWS, EPG, FAVS, MYLIST, VERLAUF, SEARCH, 5)
     /**
      * Search sits at the top in the header, not in the sidebar: hidden by default.
      * EPG (round 14, user's wish): also hidden – the TV guide is reachable via Live TV.
@@ -30,9 +32,11 @@ object MenuLogic {
         val order = (raw ?: DEFAULT_ORDER.joinToString(",")).split(",").mapNotNull { it.trim().toIntOrNull() }
             .filter { it in 0 until COUNT }.distinct().toMutableList()
         for (id in 0 until COUNT) if (id !in order) {
-            // New area (saved order from before): insert before "Settings", not after
+            // New area (saved order from before): insert before "Settings", not after; News goes right under Sports
+            val sp = order.indexOf(SPORT)
             val s = order.indexOf(SETTINGS)
-            if (id >= EPG && s >= 0) order.add(s, id) else order.add(id)
+            if (id == NEWS && sp >= 0) order.add(sp + 1, id)
+            else if (id >= EPG && s >= 0) order.add(s, id) else order.add(id)
         }
         return order
     }

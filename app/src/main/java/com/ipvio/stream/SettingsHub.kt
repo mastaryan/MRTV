@@ -1214,6 +1214,8 @@ private fun LivePage(ctx: Context) {
     Text("TV-Programm (EPG)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     Text("Programm bei $xtream von ${counts.first} Sendern möglich", color = Muted, fontSize = 15.sp)
     Text("XMLTV: ${Xmltv.status}", color = Accent2, fontSize = 15.sp)
+    SectionTitle("Nachrichten")
+    ToggleRow("Eilmeldungen-Laufband", "Zeigt unten im Nachrichten-Bereich die neuesten Schlagzeilen als Laufband. Die Schlagzeilen werden nur geladen, solange der Bereich offen ist.", General.newsTicker) { General.setNewsTicker(ctx, it) }
     ToggleRow("Sender-Qualitäten bündeln", "Derselbe Sender in 8K, 4K, FHD, HD und SD erscheint als eine Zeile. OK startet die beste Qualität, die anderen wählst du im Menü des Senders (OK gedrückt halten).", General.bundleLive) { General.setBundleLive(ctx, it) }
     // US local channels by Nielsen market (locals package; off by default unless the build turns it on)
     com.ipvio.stream.locals.LocalsFeature.init(ctx)

@@ -63,6 +63,8 @@ object General {
     var showClock by mutableStateOf(true)
     /** Sports: show real results (unofficial ESPN source). When off, the sports area uses only playlist and TV guide. */
     var sportLive by mutableStateOf(true)
+    /** 2.0.7: breaking-news ticker at the bottom of the News tab (off by default). */
+    var newsTicker by mutableStateOf(false)
     /** Adjust screen (1.2): margin in percent left/right and top/bottom so nothing is cut off at the TV edge. */
     var fitX by mutableIntStateOf(0)
     var fitY by mutableIntStateOf(0)
@@ -135,6 +137,7 @@ object General {
         heroSec = p.getInt("hero_sec", 9).coerceIn(0, 60)
         showClock = p.getBoolean("show_clock", true)
         sportLive = p.getBoolean("sport_live", true)
+        newsTicker = p.getBoolean("news_ticker", false)
         fitX = p.getInt("fit_x", 0).coerceIn(0, 10)
         fitY = p.getInt("fit_y", 0).coerceIn(0, 10)
         cardSize = p.getInt("card_size", 2).coerceIn(0, 2)
@@ -173,6 +176,7 @@ object General {
         prefs(c).edit().putInt("card_size", cardSize).putInt("card_art", cardArt).apply()
     }
     fun setPreviewStyle(c: Context, v: Int) { previewStyle = v.coerceIn(0, 1); prefs(c).edit().putInt("preview_style", previewStyle).apply() }
+    fun setNewsTicker(c: Context, v: Boolean) { newsTicker = v; prefs(c).edit().putBoolean("news_ticker", v).apply() }
     fun setSportLive(c: Context, v: Boolean) { sportLive = v; prefs(c).edit().putBoolean("sport_live", v).apply() }
     fun setShowClock(c: Context, v: Boolean) { showClock = v; prefs(c).edit().putBoolean("show_clock", v).apply() }
     fun setFit(c: Context, x: Int = fitX, y: Int = fitY) {

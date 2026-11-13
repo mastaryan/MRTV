@@ -139,6 +139,13 @@ fun MenuIcon(id: Int, color: Color, modifier: Modifier = Modifier) {
                     for (x in listOf(.4f, .5f, .6f)) drawLine(color, Offset(x * s, .44f * s), Offset(x * s, .56f * s), strokeWidth = w * 0.8f, cap = StrokeCap.Round)
                 }
             }
+            11 -> { // 2.0.7: News = newspaper (page with a picture block and text lines)
+                rect(.14f, .18f, .64f, .64f, .08f)
+                line(.78f, .34f, .88f, .34f); line(.88f, .34f, .88f, .74f)
+                drawRect(color, topLeft = Offset(.24f * s, .3f * s), size = Size(.18f * s, .16f * s))
+                line(.5f, .32f, .68f, .32f); line(.5f, .44f, .68f, .44f)
+                line(.24f, .58f, .68f, .58f); line(.24f, .7f, .68f, .7f)
+            }
             else -> {
                 for (y in listOf(.26f, .5f, .74f)) line(.12f, y, .88f, y)
             }
