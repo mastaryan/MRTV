@@ -1,0 +1,95 @@
+ Filme und Serien – die Grenze für automatische Genres liegt bei 
+ Titel. Das kann einige Minuten dauern.
+ passt nicht zu diesem Gerät – spiele 
+ – wechsle auf 
+(Spulen-Tasten = einen Tag zurück/vor). Im Player: „Von Anfang an“ startet die laufende Sendung neu, „Archiv“ listet 
+(auch während du etwas anderes schaust). Ist sie geschlossen, kommt eine Benachrichtigung – antippen öffnet den Sender. 
+, Folge 
+. Blende in Einstellungen > Playlists > „Sprachen der Inhalte“ die Sprachen aus, die du nicht brauchst. Danach werden die Genres im Hintergrund erkannt.
+1. Auf dem alten Gerät die Sicherung herunterladen. 2. Auf dem neuen Gerät diese Seite öffnen und die Datei einspielen.
+Anlegen: Live TV > „Neue Senderliste“ oder auf einem Sender OK gedrückt halten > „Neue Senderliste …“. 
+Beim Markieren einer Auswahl zeigt die Vorschau sofort die Wirkung, OK übernimmt sie.
+Das Erste
+Das Gerät muss dafür eingeschaltet sein (Standby reicht meist); manche Geräte zeigen Benachrichtigungen nur in ihrer Mitteilungsliste.
+Das Portal hat die Anmeldung abgelehnt. Adresse und MAC-Adresse prüfen.
+Das Zertifikat des Anbieters passt nicht zur Server-Adresse. Beim Anbieter nach einer aktuellen Adresse fragen.
+Datei konnte nicht umbenannt werden
+Der Server des Anbieters lehnt die Verbindung ab (512). Meist ist die Server-Adresse nicht mehr aktuell oder gesperrt.
+Der Server des Anbieters lehnt die Verbindung ab (512). Meist ist die Server-Adresse nicht mehr aktuell oder gesperrt. Beim Anbieter nach der aktuellen Adresse fragen.
+Die App prüft nicht von sich aus Tausende Links – das würde dein Anbieter als Missbrauch werten. Sie merkt sich nur, 
+Die Datei konnte nicht verwendet werden.
+Die Datei mit Playlists enthält deine Zugangsdaten. Gib sie nicht weiter.
+Diese Playlist ist sehr groß: 
+Download unvollständig
+Du siehst einen weißen Rahmen mit vier grünen Punkten. Wenn eine Ecke fehlt, schneidet dein Fernseher den Rand ab. 
+Eingespielt. Die App startet auf dem Fernseher neu.
+Einstellungen auf ein anderes Gerät übertragen
+Eisbär im Eisfach
+Exportdatei wählen: Letterboxd ZIP oder CSV, MyAnimeList XML, Trakt JSON. Titel, die in deiner Playlist vorkommen, kommen in Merkliste bzw. Verlauf.
+Gewählt: 
+Im Player wechselst du mit Links zu deinen Listen; Umschalten bleibt in der Liste.
+Im TV-Guide auf einer späteren Sendung OK drücken > „Erinnern“. Ist die App offen, erscheint eine Karte mit „Umschalten“ 
+Kategorien ein-/ausblenden
+Kein Absturz gespeichert.
+Keine Programmdaten erhalten (
+Nächste Sendung: 
+OK gedrückt halten auf einem Sender: Favorit, zu einer Liste hinzufügen oder entfernen, in der Liste nach oben/unten schieben. 
+OK gedrückt halten auf einer Liste: umbenennen oder löschen. Hat deine Fernbedienung eine Menü-Taste, geht es auch damit. 
+Playlists mit Zugangsdaten mitnehmen
+Rechts/Links ändert den Rand seitlich, Hoch/Runter oben und unten, bis alle vier Ecken sichtbar sind. OK speichert.
+Sende deine Zugangsdaten an den Fernseher. Den Code siehst du auf dem Bildschirm.
+Sender mit Archiv tragen das Archiv-Symbol. Im TV-Guide lassen sich vergangene Sendungen dieser Sender mit OK abspielen 
+Systemzeit (Gerät: 
+Text markieren und kopieren, z. B. für einen Fehlerbericht auf GitHub.
+The Holy Qur'an
+Tippe rechts mit der Tastatur. Gesucht wird im Sendernamen und in der Kategorie.
+Tippen blendet eine Kategorie am Fernseher ein oder aus.
+Tonspur „
+TÜRK
+TÜRKIYE
+TÜRKÇE
+TÜRKİYE
+Türkçe
+VOD - GERMANY 1980 & ÄLTER [DE]
+Viele Anbieter haben denselben Film mehrfach (4K, FHD, HD). „Automatisch“ nimmt die beste Quelle, die dein Gerät flüssig 
+Weil du „
+Weiter mit 
+Weitere Playlist wird geladen: 
+Welche Sender ein Archiv haben und wie viele Tage es reicht, bestimmt dein Anbieter.
+Zertifikat passt nicht zur Adresse – Verbindung ohne Verschlüsselung
+Zertifikat passt nicht zur Adresse – Wiedergabe ohne Verschlüsselung
+Zwischenspeicher beschädigt
+\b(fußball|fussball|football|soccer|futbol|fútbol|calcio|fudbal|nogomet|bundesliga|champions\s?league|europa\s?league|conference\s?league|premier\s?league|la\s?liga|laliga|serie\s?a|ligue\s?1|eredivisie|s[üu]per\s?lig|dfb[-\s]?pokal|fa\s?cup|copa|em\s?20\d\d|wm\s?20\d\d|world\s?cup|euro\s?20\d\d|mls)\b
+\b(tennis|golf|rugby|cricket|racing|fight|fußball|fussball|football|soccer|futbol|calcio|darts|snooker)\b|
+an (
+darts|snooker|golf|rugby|cricket|sportschau|sportstudio|live:\s|fußball|fussball|football|soccer)\b|
+die verpassten Sendungen. Am Ende einer Sendung geht es mit der nächsten weiter, Zurück führt zum Live-Bild. 
+erscheinen Untertitel automatisch; bei deiner Sprache bleiben sie aus. Wählst du im Player unter Audio & Untertitel 
+französisch
+fußball
+ist er sofort freigegeben.
+keine Verbindung
+keine gültige Antwort
+oder Playlist-Datei vom Handy
+schafft: 4K nur mit 4K-Bildschirm und passendem Decoder. Eine feste Wahl auf der Detailseite hat immer Vorrang.
+türkisch
+und
+von Hand, merkt sich die App das für diese Serie bzw. diesen Film – die nächste Folge startet gleich richtig.
+was beim Abspielen schiefging. Ohne Internet, bei Zugangs- oder Serverproblemen wird nichts gemerkt. Spielt ein Titel wieder, 
+Ä
+Ähnlich wie 
+Ö
+Ü
+ß
+ä
+äöü
+äöüßéèêàâç
+ö
+ü
+القرآن الكريم - THE HOLY QUR'AN
+“
+“ geschaut hast
+“ ist mit diesem Ausgang nicht abspielbar – andere Spur im Menü wählen
+„Alles laden“ lädt alle 
+„Nur bei fremder Tonspur“: Läuft ein Titel in einer Sprache, die du nicht eingestellt hast (z. B. Japanisch), 
+„Zusätzlich anzeigen“ zeigt eine Playlist zusätzlich zur aktiven: Filme und Serien erscheinen zusammen (doppelte Filme nur einmal, gleiche Serien als eine Serie mit mehreren Quellen). In Filme und Serien filterst du über „Quelle“, im Live TV wechselst du die Quelle mit dem Knopf oben. Jede weitere Playlist braucht zusätzlich Speicher.
