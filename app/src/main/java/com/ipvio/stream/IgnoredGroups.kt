@@ -10,7 +10,8 @@ import androidx.compose.runtime.setValue
  * without reloading the playlist. Grouping is by the provider's tag – "TR |", "[EN]", "DE:" – first from the
  * category name, otherwise from the title. This complements the language filter for cases where its detection is not enough.
  * Keys: bundle = "t:KIND|TAG" (KIND = LIVE, MOVIE, SERIES), single category = "g:KIND|CATEGORY",
- * MR TV 2 (2.0.6): whole country of Live TV = "c:LIVE|US" (country from the category table, see [LiveCats]).
+ * MR TV 2 (2.0.6): whole country of Live TV = "c:LIVE|US" (country from the category table, see [LiveCats]);
+ * 2.0.7: whole country of Movies or Series = "c:MOVIE|TR" / "c:SERIES|TR" (see [VodCats]).
  * Nothing is hidden by default: a login shows every category the panel gives it.
  */
 object IgnoredGroups {
@@ -60,11 +61,16 @@ object IgnoredGroups {
     fun groupKey(kind: Kind, group: String) = "g:" + kind.name + "|" + group
 
     fun countryKey(country: String) = "c:LIVE|$country"
+    /** MR TV 2 (2.0.7): whole country of Movies or Series = "c:MOVIE|TR" / "c:SERIES|TR" (country from [VodCats]). */
+    fun countryKey(kind: Kind, country: String) = if (kind == Kind.LIVE) countryKey(country) else "c:" + kind.name + "|" + country
     private var hasCountry = false
 
     fun isIgnored(i: Item): Boolean {
         if (keys.isEmpty()) return false
-        if (hasCountry && i.kind == Kind.LIVE && countryKey(LiveCats.info(i.group).country) in keys) return true
+        if (hasCountry) {
+            if (i.kind == Kind.LIVE) { if (countryKey(LiveCats.info(i.group).country) in keys) return true }
+            else if (countryKey(i.kind, VodCats.info(i.group).country) in keys) return true
+        }
         if (("g:" + i.kind.name + "|" + i.group) in keys) return true
         val t = tagOf(i)
         return t.isNotEmpty() && ("t:" + i.kind.name + "|" + t) in keys

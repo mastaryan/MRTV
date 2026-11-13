@@ -107,7 +107,9 @@ private class HomeData(
     val liveP: Map<String, List<Item>>, val movieP: Map<String, List<Item>>, val seriesP: Map<String, List<Item>>,
     val movieG: Map<String, List<Item>>, val seriesG: Map<String, List<Item>>,
     val topM: List<Item>, val topS: List<Item>, val byId: Map<String, Item>, val trendItems: List<Item>,
-    val genresOk: Boolean
+    val genresOk: Boolean,
+    /** MR TV 2 (2.0.7): movieG/seriesG are the provider categories, by country with clean names ([VodCats]). */
+    val vodClean: Boolean = false
 )
 
 private fun buildHome(all: List<Item>, ipvioWanted: Boolean, trend: Set<String>): HomeData {
@@ -123,8 +125,8 @@ private fun buildHome(all: List<Item>, ipvioWanted: Boolean, trend: Set<String>)
     val trendItems = emptyList<Item>()
     return HomeData(
         live, movies, series, providerGroups(live), movieP, seriesP,
-        if (ipvio) ipvioGroups(movies) else movieP, if (ipvio) ipvioGroups(series) else seriesP,
-        topRated(movies), topRated(series), all.associateBy { it.id }, trendItems, genresOk
+        if (ipvio) ipvioGroups(movies) else VodCats.ordered(movieP), if (ipvio) ipvioGroups(series) else VodCats.ordered(seriesP),
+        topRated(movies), topRated(series), all.associateBy { it.id }, trendItems, genresOk, vodClean = !ipvio
     )
 }
 
@@ -207,6 +209,8 @@ fun HomeScreen(
     val seriesP = data.seriesP
     val liveP = data.liveP
     val movieG = data.movieG
+    // MR TV 2 (2.0.7): provider category rows read "Netflix" / "France · Netflix" (genre rows keep their names)
+    val vodTitle: (String) -> String = { g -> if (data.vodClean) VodCats.title(g) else g }
     val seriesG = data.seriesG
     val topM = data.topM
     val topS = data.topS
@@ -278,7 +282,8 @@ fun HomeScreen(
             // Own imported lists (Letterboxd, Trakt, MyAnimeList) come first, next to the genres
             val imported = ImportedLists.groups(ctx, if (tab == 1) Kind.MOVIE else Kind.SERIES, byId)
             val prov = if (tab == 1) movieP else seriesP
-            onCategories(CatReq("$vodNoun · Kategorien", imported + g, imported + prov, SORT_NEW))
+            onCategories(CatReq("$vodNoun · Kategorien", imported + g, imported + prov, SORT_NEW,
+                kind = if (tab == 1) Kind.MOVIE else Kind.SERIES, imported = imported.keys))
         }
     }
     // One header button per imported service (Letterboxd, Trakt, MyAnimeList) that has titles in this area
@@ -610,10 +615,12 @@ fun HomeScreen(
                                         ItemsRow("Top bewertet · Serien", topS, cardW, onOpen) { onBrowse(BrowseReq("Top bewertet · Serien", topS, SORT_RATING)) }
                                     } }
                                     "sg" -> { seriesG.entries.take(3).forEach { (g, l) ->
-                                        item(key = "s$g") { ItemsRow("Serien · $g", l, cardW, onOpen) { onBrowse(BrowseReq("Serien · $g", l, SORT_NEW)) } }
+                                        val t = Lang.tr("Serien") + " · " + vodTitle(g)
+                                        item(key = "s$g") { ItemsRow(t, l, cardW, onOpen, raw = true) { onBrowse(BrowseReq(t, l, SORT_NEW)) } }
                                     } }
                                     "mg" -> { movieG.entries.take(3).forEach { (g, l) ->
-                                        item(key = "m$g") { ItemsRow("Filme · $g", l, cardW, onOpen) { onBrowse(BrowseReq("Filme · $g", l, SORT_NEW)) } }
+                                        val t = Lang.tr("Filme") + " · " + vodTitle(g)
+                                        item(key = "m$g") { ItemsRow(t, l, cardW, onOpen, raw = true) { onBrowse(BrowseReq(t, l, SORT_NEW)) } }
                                     } }
                                 }
                             }
@@ -654,7 +661,7 @@ fun HomeScreen(
                             if (base.isEmpty()) item { EmptyHint("Keine $noun in dieser Playlist") }
                             if (base.isNotEmpty()) item(key = "new$tab") { ItemsRow("Neu hinzugefügt", if (isM) newMovies else newSeries, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · $noun", base, SORT_NEW)) } }
                             if (top.size >= 8) item(key = "best$tab") { ItemsRow("Top bewertet", top, cardW, onOpen) { onBrowse(BrowseReq("Top bewertet · $noun", top, SORT_RATING)) } }
-                            groups.entries.take(12).forEach { (g, l) -> item(key = "G$tab$g") { ItemsRow(g, l, cardW, onOpen) { onBrowse(BrowseReq(g, l, SORT_NEW)) } } }
+                            groups.entries.take(12).forEach { (g, l) -> item(key = "G$tab$g") { val t = vodTitle(g); ItemsRow(t, l, cardW, onOpen, raw = true) { onBrowse(BrowseReq(t, l, SORT_NEW)) } } }
                             if (groups.size > 12) item { EmptyHint("Weitere Kategorien findest du unter „Kategorien“ oben.") }
 
                         }
@@ -773,7 +780,7 @@ object PillMemory {
 private fun ItemsRow(
     title: String, list: List<Item>, cardW: Int, onOpen: (Item) -> Unit,
     firstReq: FocusRequester? = null, style: Int = -1,
-    upReq: FocusRequester? = null, leftReq: FocusRequester? = null, onAll: () -> Unit
+    upReq: FocusRequester? = null, leftReq: FocusRequester? = null, raw: Boolean = false, onAll: () -> Unit
 ) {
     // After "Show all" and back: focus the link of this row again
     val key = NavState.tab.toString() + "|" + title
@@ -789,7 +796,7 @@ private fun ItemsRow(
     // Picture type from "View" (default: cover); Top 10 always cover
     val st = if (style >= 0) style else if (General.cardArt == 1) CARD_LAND else CARD_POSTER
     CardRow(title, list, st, onOpen, { PillMemory.key = key; onAll() }, RowStates.get("${NavState.tab}|$title"), headerReq, firstCard,
-        upReq = upReq, leftReq = leftReq)
+        raw = raw, upReq = upReq, leftReq = leftReq)
 }
 
 @Composable

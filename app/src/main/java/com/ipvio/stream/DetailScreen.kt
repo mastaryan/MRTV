@@ -49,7 +49,8 @@ import androidx.compose.ui.input.key.type
 import java.net.URLEncoder
 
 /** MR TV 2 (2.0.7): category name shown on a series' detail page, or null (movies, no category). */
-internal fun seriesCategory(item: Item): String? = if (item.kind != Kind.SERIES) null else item.group.trim().takeIf { it.isNotEmpty() }
+internal fun seriesCategory(item: Item): String? =
+    if (item.kind != Kind.SERIES || item.group.isBlank()) null else VodCats.title(item.group).trim().takeIf { it.isNotEmpty() }   // 2.0.7: clean name
 
 fun openTrailer(ctx: Context, key: String?, title: String) {
     val uri = if (key != null) "https://www.youtube.com/watch?v=$key"
@@ -419,7 +420,7 @@ private fun DetailScreenFull(
                         Row(horizontalArrangement = Arrangement.spacedBy(dpx(14)), verticalAlignment = Alignment.CenterVertically) {
                             Kicker(kindLabel(item.kind), raw = false)
                             qualityOf(item)?.let { PreviewQualityBadge(it) }
-                            // MR TV 2 (2.0.7): which category the series is in (as the provider names it)
+                            // MR TV 2 (2.0.7): which category the series is in (clean name, e.g. "Netflix" or "France · Drama")
                             seriesCategory(item)?.let { c ->
                                 Text(raw = true, text = c, color = Muted, fontSize = spx(18), fontWeight = FontWeight.SemiBold, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("series-category"))

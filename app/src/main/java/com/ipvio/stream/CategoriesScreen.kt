@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -44,7 +45,11 @@ data class CatReq(
     val provider: Map<String, List<Item>>,
     val sort: Int,
     val recent: List<Item> = emptyList(),
-    val watch: List<Item> = emptyList()
+    val watch: List<Item> = emptyList(),
+    /** MR TV 2 (2.0.7): Movies or Series categories are shown cleaned by country ([VodCats]); null = as the provider names them. */
+    val kind: Kind? = null,
+    /** Keys of own imported lists (not provider categories): they stay at the top, unchanged. */
+    val imported: Set<String> = emptySet()
 )
 
 const val CAT_RECENT = "Zuletzt geschaut"
@@ -91,9 +96,20 @@ fun CategoriesScreen(
     BackHandler(enabled = inPills) { onBack() }
 
     val map = if (mode == 0) req.ipvio else req.provider
-    val entries = remember(map, az, req.recent, req.watch) {
+    // MR TV 2 (2.0.7): provider Movies/Series categories by country (United States first, Adults last), clean names
+    val vod = req.kind != null && mode == 1
+    val label: (String) -> String = if (vod) { k -> if (k in req.imported || isTopEntry(k)) k else VodCats.title(k) } else { k -> k }
+    val vodSecs = remember(map, vod, az) {
+        if (!vod || az) null else VodCats.sections(map.filterKeys { it !in req.imported })
+    }
+    val entries = remember(map, az, req.recent, req.watch, vodSecs) {
         val l = map.entries.map { it.key to it.value }
-        val base = if (az) l.sortedBy { it.first.lowercase() } else l
+        val base = when {
+            az && vod -> l.sortedBy { label(it.first).lowercase() }
+            az -> l.sortedBy { it.first.lowercase() }
+            vodSecs != null -> l.filter { it.first in req.imported } + vodSecs.flatMap { sec -> sec.rows.map { it.key to map.getValue(it.key) } }
+            else -> l
+        }
         val top = ArrayList<Pair<String, List<Item>>>()
         if (req.recent.isNotEmpty()) top.add(CAT_RECENT to req.recent)
         if (req.watch.isNotEmpty()) top.add(CAT_WATCH to req.watch)
@@ -135,8 +151,9 @@ fun CategoriesScreen(
                 if (mode == 0 && Classifier.running) Text("Genres werden gerade im Hintergrund erkannt. Die Kategorien erscheinen nach und nach.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                 // Auto genres: titles sorted by rating (best first); provider categories keep their sorting
                 val catSort = if (mode == 0) 2 else req.sort
-                if (CatPrefs.listView) ListMode(req.title, entries, catSort, firstFocus, pillFocus, onPick, onOpen) { bgItem = it }
-                else TileMode(entries, catSort, firstFocus, onPick)
+                val pick: (String, List<Item>, Int) -> Unit = { k, l, so -> onPick(label(k), l, so) }
+                if (CatPrefs.listView) ListMode(req.title, entries, catSort, firstFocus, pillFocus, pick, onOpen, vodSecs, req.kind, label) { bgItem = it }
+                else TileMode(entries, catSort, firstFocus, pick, label)
             }
         }
         Sidebar(tab, onGoTab, Modifier.align(SidebarPrefs.align()), sideFocus) { inSidebar = it }
@@ -158,7 +175,9 @@ object CatMemory {
 @Composable
 private fun ListMode(
     title: String, entries: List<Pair<String, List<Item>>>, sort: Int, firstFocus: FocusRequester, pillFocus: FocusRequester,
-    onPick: (String, List<Item>, Int) -> Unit, onOpen: (Item) -> Unit, onFocusItem: (Item) -> Unit
+    onPick: (String, List<Item>, Int) -> Unit, onOpen: (Item) -> Unit,
+    vodSecs: List<VodCats.Section>? = null, kind: Kind? = null, label: (String) -> String = { it },
+    onFocusItem: (Item) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var sel by remember { mutableIntStateOf((CatMemory.sel[title] ?: 0).coerceIn(0, maxOf(entries.lastIndex, 0))) }
@@ -209,14 +228,55 @@ private fun ListMode(
             runCatching { firstPreview.requestFocus() }
         }
     }
+    // MR TV 2 (2.0.7): with country sections the list holds headers and section labels between the categories
+    val idxOf = remember(entries) { HashMap<String, Int>().also { m -> entries.forEachIndexed { i, e -> m[e.first] = i } } }
+    var expanded by remember(vodSecs) { mutableStateOf(if (vodSecs == null) emptySet() else VodCats.initialExpanded(vodSecs, entries.getOrNull(sel)?.first)) }
+    val vodKeys = remember(vodSecs, expanded, entries) {
+        if (vodSecs == null) null
+        else {
+            val inSecs = HashSet<String>().also { h -> vodSecs.forEach { s -> s.rows.forEach { h.add(it.key) } } }
+            entries.map { it.first }.filter { it !in inSecs } + VodCats.flatten(vodSecs, expanded)
+        }
+    }
     Row(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.width(250.dp).fillMaxHeight(), state = catState, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            itemsIndexed(entries) { i, e ->
+        LazyColumn(Modifier.width(if (vodSecs != null) 290.dp else 250.dp).fillMaxHeight(), state = catState, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (vodKeys == null) itemsIndexed(entries) { i, e ->
                 CatListRow(
                     e.first, e.second.size, i == sel,
                     if (i == sel) Modifier.focusRequester(firstFocus) else Modifier,
                     onFocus = { sel = i }, onRight = { focusPreview() }
                 ) { onPick(e.first, e.second, sortFor(e.first, sort)) }
+            }
+            else itemsIndexed(vodKeys, key = { _, k -> k }) { _, k ->
+                when {
+                    VodCats.isLabel(k) -> Text(VodCats.labelText(k, kind).uppercase(), raw = true, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp, modifier = Modifier.padding(start = 26.dp, top = 8.dp, bottom = 2.dp))
+                    VodCats.isHeader(k) -> {
+                        val sec = vodSecs!!.first { it.key == k }
+                        val open = sec.country.id in expanded
+                        CatListRow(
+                            sec.country.name, sec.total, false, Modifier.testTag("vodcat-head-" + sec.country.id),
+                            onFocus = {}, onRight = { focusPreview() }, raw = true, heading = true,
+                            lead = { CountryFlag(sec.country) }, caret = if (open) AIcon.Up else AIcon.Down
+                        ) { expanded = if (open) expanded - sec.country.id else expanded + sec.country.id }
+                    }
+                    else -> {
+                        val i = idxOf[k] ?: return@itemsIndexed
+                        val e = entries[i]
+                        val ro = VodCats.rowOf(vodSecs!!, k)
+                        CatListRow(
+                            if (ro == null) e.first else if (ro.third) ro.second.name else ro.first.label, e.second.size, i == sel,
+                            (if (i == sel) Modifier.focusRequester(firstFocus) else Modifier).testTag("vodcat-row"),
+                            onFocus = { sel = i }, onRight = { focusPreview() }, raw = ro != null,
+                            lead = when {
+                                ro == null -> null
+                                ro.third -> { { CountryFlag(ro.second) } }
+                                else -> { { VodMark(ro.first.mark, ro.first.section) } }
+                            },
+                            indent = ro != null && !ro.third
+                        ) { onPick(e.first, e.second, sortFor(e.first, sort)) }
+                    }
+                }
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp).onFocusChanged { inPreview = it.hasFocus }) {
@@ -261,7 +321,9 @@ private fun ListMode(
 @Composable
 private fun CatListRow(
     name: String, count: Int, selected: Boolean, modifier: Modifier,
-    onFocus: () -> Unit, onRight: () -> Unit, onClick: () -> Unit
+    onFocus: () -> Unit, onRight: () -> Unit, raw: Boolean = false, heading: Boolean = false,
+    lead: (@Composable () -> Unit)? = null, caret: AIcon? = null, indent: Boolean = false,
+    onClick: () -> Unit
 ) {
     var f by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(DS.RadiusS)
@@ -274,17 +336,20 @@ private fun CatListRow(
                 if (k.type == KeyEventType.KeyDown && k.key == Key.DirectionRight && k.nativeKeyEvent.repeatCount == 0) { onRight(); true } else false
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            .padding(start = if (indent) 26.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(name, color = if (isTopEntry(name)) Accent2 else Color.White, fontSize = 14.sp, fontWeight = if (selected || isTopEntry(name)) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (lead != null) lead()
+        Text(name, raw = raw, color = if (isTopEntry(name)) Accent2 else Color.White, fontSize = 14.sp,
+            fontWeight = if (selected || heading || isTopEntry(name)) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("$count", color = Muted, fontSize = 13.sp)
+        if (caret != null) AppIcon(caret, Muted, size = 14.dp)
     }
 }
 
 @Composable
-private fun TileMode(entries: List<Pair<String, List<Item>>>, sort: Int, firstFocus: FocusRequester, onPick: (String, List<Item>, Int) -> Unit) {
+private fun TileMode(entries: List<Pair<String, List<Item>>>, sort: Int, firstFocus: FocusRequester, onPick: (String, List<Item>, Int) -> Unit, label: (String) -> String = { it }) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -293,7 +358,7 @@ private fun TileMode(entries: List<Pair<String, List<Item>>>, sort: Int, firstFo
         modifier = Modifier.fillMaxSize()
     ) {
         itemsIndexed(entries) { i, e ->
-            CatTile(e.first, e.second, if (i == 0) Modifier.focusRequester(firstFocus) else Modifier) { onPick(e.first, e.second, sortFor(e.first, sort)) }
+            CatTile(e.first, e.second, if (i == 0) Modifier.focusRequester(firstFocus) else Modifier, label(e.first)) { onPick(e.first, e.second, sortFor(e.first, sort)) }
         }
     }
 }
@@ -303,7 +368,7 @@ private fun TileMode(entries: List<Pair<String, List<Item>>>, sort: Int, firstFo
  * name and count on the left. Without images a calm gradient in the accent color remains.
  */
 @Composable
-private fun CatTile(name: String, items: List<Item>, modifier: Modifier, onClick: () -> Unit) {
+private fun CatTile(name: String, items: List<Item>, modifier: Modifier, shown: String = name, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val s by animateFloatAsState(if (f) focusScale(1.04f) else 1f, label = "tile")
     val shape = RoundedCornerShape(DS.RadiusL)
@@ -325,7 +390,7 @@ private fun CatTile(name: String, items: List<Item>, modifier: Modifier, onClick
             Modifier.fillMaxHeight().fillMaxWidth(0.62f).padding(start = 20.dp, top = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(name, color = if (isTopEntry(name)) Accent2 else Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(shown, raw = shown != name, color = if (isTopEntry(name)) Accent2 else Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${items.size} Titel", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         if (posters.isNotEmpty()) {

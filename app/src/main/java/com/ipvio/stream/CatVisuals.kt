@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
 
 /**
  * MR TV 2 (2.0.6): flag of a country (bundled image, see tools/categories/make_flags.py) or, for regions and
@@ -117,5 +119,45 @@ fun CatTopicIcon(topic: String, tint: Color = Color.White, size: Dp = 17.dp) {
                 line(.36f, .1f, .5f, .28f); line(.64f, .1f, .5f, .28f)
             }
         }
+    }
+}
+
+/**
+ * MR TV 2 (2.0.7): small square badge in front of a Movies/Series category: the service's letter in its color
+ * (Netflix, Disney+ …) or a section sign (New, Genres, Collections, 4K, Kids). Drawn, no logos are bundled.
+ */
+@Composable
+fun VodMark(mark: String?, section: String, size: Dp = 18.dp) {
+    val (txt, bg, fg) = vodMarkLook(mark, section)
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(size).clip(RoundedCornerShape(4.dp)).then(Modifier.background(bg)),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        if (txt == "▶") AppIcon(AIcon.Play, fg, size = size * 0.6f)
+        else if (txt == "★") AppIcon(AIcon.Star, fg, size = size * 0.6f)
+        else Text(txt, raw = true, color = fg, fontSize = (if (txt.length > 1) 7.5f else 10f).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+    }
+}
+
+/** Badge text, background and text color (Android-free part of [VodMark]). */
+fun vodMarkLook(mark: String?, section: String): Triple<String, Color, Color> = when (mark) {
+    "netflix" -> Triple("N", Color(0xFFE50914), Color.White)
+    "apple" -> Triple("A", Color(0xFFD9D9DE), Color(0xFF111111))
+    "disney" -> Triple("D", Color(0xFF113CCF), Color.White)
+    "hulu" -> Triple("H", Color(0xFF1CE783), Color(0xFF0B0B0B))
+    "prime" -> Triple("P", Color(0xFF00A8E1), Color.White)
+    "max" -> Triple("M", Color(0xFF5822B4), Color.White)
+    "paramount" -> Triple("P", Color(0xFF0064FF), Color.White)
+    "canal" -> Triple("C", Color(0xFF222222), Color.White)
+    "movistar" -> Triple("M", Color(0xFF019DF4), Color.White)
+    "videoland" -> Triple("V", Color(0xFFE4002B), Color.White)
+    "shahid" -> Triple("S", Color(0xFF00B37E), Color.White)
+    "tabii" -> Triple("T", Color(0xFF7A3CFF), Color.White)
+    else -> when (section) {
+        "new" -> Triple("+", Color(0xFF0E8A5F), Color.White)
+        "collections" -> Triple("★", Color(0xFF7B3FE4), Color.White)
+        "uhd" -> Triple("4K", Color(0xFFC2570C), Color.White)
+        "kids" -> Triple("K", Color(0xFF2F7CEB), Color.White)
+        else -> Triple("▶", Color(0xFF3A3D4A), Color(0xFFE6E7EC))
     }
 }

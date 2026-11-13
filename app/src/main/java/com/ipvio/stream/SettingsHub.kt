@@ -974,6 +974,9 @@ private fun FilterPage(ctx: Context) {
     // MR TV 2 (2.0.6): this page hides content. Countries first (Live TV), then languages and provider tags.
     Hint("Everything your login includes is shown. Use this page only if you want to hide something: it disappears everywhere right away, nothing has to be reloaded. Nothing here is turned off unless you turn it off.")
     CountryHideSection(ctx)
+    // MR TV 2 (2.0.7): the same switches for the countries of Movies and Series (e.g. Turkish series = Turkey)
+    VodCountryHideSection(ctx, Kind.MOVIE)
+    VodCountryHideSection(ctx, Kind.SERIES)
     // MR TV 2 (2.0.7): the content language filter itself is here now (it was a button to the Account page)
     LanguageFilterSection(ctx)
     IgnoredGroupsSection(ctx)
@@ -1009,6 +1012,29 @@ private fun CountryHideSection(ctx: Context) {
     for ((c, n) in countries) {
         val key = IgnoredGroups.countryKey(c.id)
         ToggleRow(c.name, "$n channels", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
+    }
+    if (ver < 0) Spacer(Modifier.height(0.dp))
+}
+
+/**
+ * MR TV 2 (2.0.7): one switch per country of the Movies or Series categories (see [VodCats]). Off = every category of
+ * that country disappears everywhere (Movies, Series, home, search). Default: all on.
+ */
+@Composable
+private fun VodCountryHideSection(ctx: Context, kind: Kind) {
+    IgnoredGroups.init(ctx)
+    val ver = IgnoredGroups.version
+    val all = PlaylistStore.channels
+    val countries by produceState<List<Pair<LiveCats.Country, Int>>>(emptyList(), all.size, kind) {
+        value = withContext(Dispatchers.Default) { VodCats.countries(PlaylistStore.unfilteredChannels(), kind) }
+    }
+    if (countries.size < 2) return
+    val noun = if (kind == Kind.MOVIE) "movies" else "series"
+    SectionTitle(if (kind == Kind.MOVIE) "Countries in Movies" else "Countries in Series")
+    Hint("Turn a country off to hide all of its $noun on this device. Turn it back on any time.", raw = true)
+    for ((c, n) in countries) {
+        val key = IgnoredGroups.countryKey(kind, c.id)
+        ToggleRow(c.name, "$n $noun", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
     }
     if (ver < 0) Spacer(Modifier.height(0.dp))
 }
