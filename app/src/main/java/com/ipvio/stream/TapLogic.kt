@@ -9,6 +9,12 @@ package com.ipvio.stream
  * Time and byte position are noted continuously ([TimeIndex]) so "30 s back" finds the right position.
  */
 object TapLogic {
+    /** 2.0.7 recorder: refusals (401/403/404…) after a drop that are retried while a recording runs (~30 s with the backoff). */
+    const val REC_REFUSAL_RETRIES = 6
+
+    /** Retry a refused reconnect? Only for a buffer with a running recording that already received data, a few times. */
+    fun retryRefusal(recording: Boolean, hadData: Boolean, tries: Int): Boolean = recording && hadData && tries < REC_REFUSAL_RETRIES
+
     const val CHUNK = 16L * 1024 * 1024
     /** Size of a TS packet: read positions are aligned to it. */
     const val TS = 188L

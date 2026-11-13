@@ -78,6 +78,7 @@ object Recorder {
         val name = TapLogic.fileName(ch.title, if (prog != null) title else "", startMs)
         val f = File(dir, name)
         val r = Rec(name, ch.id, ch.title, title, f, startMs, end, tap.acquire())
+        synchronized(tap) { tap.recordings++ }
         writeMeta(f, r, running = true)
         val t = Thread({ copy(r, fromByte) }, "Rec-" + ch.id)
         t.isDaemon = true
@@ -115,6 +116,7 @@ object Recorder {
             r.error = e.javaClass.simpleName
         } finally {
             runCatching { raf[0]?.close() }
+            synchronized(r.tap) { r.tap.recordings = (r.tap.recordings - 1).coerceAtLeast(0) }
             r.running = false
             writeMeta(r.file, r, running = false)
             r.tap.release()

@@ -28,6 +28,8 @@ class LiveTap(val id: Int, val url: String, private val dir: File, private val m
     /** Final error (e.g. login rejected); then the buffer stops writing. */
     @Volatile var failure: String? = null
         private set
+    /** 2.0.7: running recordings on this buffer; while > 0 a refusal after a drop is retried a few times (see [TapLogic.retryRefusal]). */
+    @Volatile var recordings = 0
     /** Number of reconnects (for the hint in the player). */
     @Volatile var reconnects = 0
         private set
@@ -105,6 +107,7 @@ class LiveTap(val id: Int, val url: String, private val dir: File, private val m
 
     private fun run() {
         var backoff = 1000L
+        var refusals = 0
         val buf = ByteArray(64 * 1024)
         try {
             while (!closed) {
@@ -113,11 +116,17 @@ class LiveTap(val id: Int, val url: String, private val dir: File, private val m
                     call = c
                     c.execute().use { r ->
                         if (!r.isSuccessful) {
-                            if (isPermanentHttp(r.code)) { failure = PlaylistLogic.httpError(r.code); return }
+                            if (isPermanentHttp(r.code)) {
+                                // Recording running and data already came: providers often refuse the reconnect for a few
+                                // seconds (old connection still counted). Try again a few times instead of ending the recording.
+                                if (TapLogic.retryRefusal(recordings > 0, written > 0, refusals)) { refusals++; throw IOException("HTTP " + r.code) }
+                                failure = PlaylistLogic.httpError(r.code); return
+                            }
                             throw IOException("HTTP " + r.code)
                         }
                         val ins = r.body?.byteStream() ?: throw IOException("leer")
                         backoff = 1000L
+                        refusals = 0
                         while (!closed) {
                             val n = ins.read(buf)
                             if (n < 0) break   // Server hat den Stream beendet: neu verbinden
