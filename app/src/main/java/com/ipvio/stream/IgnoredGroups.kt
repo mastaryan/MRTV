@@ -28,6 +28,10 @@ object IgnoredGroups {
     fun init(c: Context) {
         val s = (Profiles.sp(c, PREFS).getString("k", "") ?: "").split("\n").filter { it.isNotBlank() }.toSet()
         if (s != keys) { keys = s; hasCountry = s.any { it.startsWith("c:") }; version++ }
+        // MR TV 2 (2.0.8 fix): a Live TV country switch needs the category table. It used to load only with the Live TV tab
+        // or the Countries page, so at app start every channel counted as "International" (with International off, all
+        // Live TV channels were gone after a restart). Load it here, before the playlist is filtered (never throws).
+        if (s.any { it.startsWith("c:LIVE|") }) LiveCats.init(c)
     }
 
     private fun save(c: Context, s: Set<String>) {
@@ -68,7 +72,8 @@ object IgnoredGroups {
     fun isIgnored(i: Item): Boolean {
         if (keys.isEmpty()) return false
         if (hasCountry) {
-            if (i.kind == Kind.LIVE) { if (countryKey(LiveCats.info(i.group).country) in keys) return true }
+            // without the table every category would read "International": hide no Live TV country until it is loaded
+            if (i.kind == Kind.LIVE) { if (LiveCats.current() != null && countryKey(LiveCats.info(i.group).country) in keys) return true }
             else if (countryKey(i.kind, VodCats.info(i.group).country) in keys) return true
         }
         if (("g:" + i.kind.name + "|" + i.group) in keys) return true

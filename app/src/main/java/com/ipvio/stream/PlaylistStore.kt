@@ -68,7 +68,10 @@ object PlaylistStore {
     }
 
     /** State of the filters (parental control, "hide broken titles"): when it changes, the shown list is rebuilt. */
-    private fun filterVer(): Int = Parental.version * 10_000 + (if (DeadLinks.hide) DeadLinks.version else 0) + IgnoredGroups.version * 1_000_000
+    // MR TV 2 (2.0.8 fix): with hidden groups the Live TV category table counts too (a country switch depends on it), so the
+    // shown list is rebuilt when the table loads or a newer one arrives
+    private fun filterVer(): Long = Parental.version * 10_000L + (if (DeadLinks.hide) DeadLinks.version else 0) + IgnoredGroups.version * 1_000_000L +
+        (if (IgnoredGroups.isEmpty) 0L else LiveCats.version.toLong() shl 40)
 
     private fun shownOf(l: List<Item>): List<Item> {
         var r = if (Parental.hideAdult) Parental.filter(l) else l
@@ -77,7 +80,7 @@ object PlaylistStore {
         return r
     }
     @Volatile private var filteredFor: List<Item>? = null
-    @Volatile private var filteredVer = -1
+    @Volatile private var filteredVer = -1L
     @Volatile private var filtered: List<Item> = emptyList()
 
     /** Number of titles per language in the whole playlist (including hidden ones) – for the language selection in settings. */

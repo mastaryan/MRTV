@@ -164,7 +164,9 @@ object LiveCats {
     fun info(raw: String): Info {
         memo[raw]?.let { return it }
         val m = model
-        val r = if (m == null) Info(raw, "WORLD", strip(raw), "general", 90) else m.cats[norm(raw)] ?: fallback(m, raw)
+        // MR TV 2 (2.0.8 fix): the answer without the table is not remembered (it would stay "International" after loading)
+        if (m == null) return Info(raw, "WORLD", strip(raw), "general", 90)
+        val r = m.cats[norm(raw)] ?: fallback(m, raw)
         if (memo.size > 5000) memo.clear()
         memo[raw] = r
         return r
