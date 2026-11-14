@@ -148,7 +148,7 @@ class SportNotify208Test {
         rule.waitForIdle()
         val before = SportAlerts.focusBack
         assertEquals(true to true, press(MENU))
-        rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
+        rule.waitForIdle(); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
         rule.onNodeWithTag("popup-watch").assertIsFocused()
         rule.onNodeWithTag("popup-mute").assertExists()
         assertEquals(true to true, press(BACK))                       // leaves the options only
@@ -164,14 +164,14 @@ class SportNotify208Test {
         SportAlerts.current = SportAlerts.Alert("Punkte!", "x", g)
         rule.setContent { SportAlertHost() }
         rule.waitForIdle()
-        press(MENU); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
+        press(MENU); rule.waitForIdle(); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
         rule.onNodeWithTag("popup-mute").performClick(); rule.waitForIdle()
         assertNull(SportAlerts.current); assertTrue(SportAlerts.isMuted(g.key)); assertFalse(SportAlerts.options)
         // Watch: asks the app to tune to the game (channel or Sports), closes the pop-up, does not mute
         val h = game("506", 1, now - 300)
         SportAlerts.current = SportAlerts.Alert("Punkte!", "x", h)
         rule.waitForIdle()
-        press(MENU); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
+        press(MENU); rule.waitForIdle(); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
         rule.onNodeWithTag("popup-watch").performClick(); rule.waitForIdle()
         assertSame(h, SportAlerts.watchReq); assertNull(SportAlerts.current); assertFalse(SportAlerts.isMuted(h.key))
     }
