@@ -154,7 +154,7 @@ object NewsFeeds {
     private fun readFile(net: String, now: Long): Entry? = runCatching {
         val f = file(net)?.takeIf { it.exists() && fresh(it.lastModified(), now, CACHE_MS) } ?: return null
         val src = SOURCES.first { it.net == net }
-        Entry(f.lastModified(), f.readLines().mapNotNull { l -> val p = l.split('\t'); if (p.size == 2) Story(net, src.label, p[1], p[0].toLongOrNull() ?: 0L) else null })
+        Entry(f.lastModified(), f.readLines().mapNotNull { l -> val p = l.split('\t'); if (p.size == 2) Story(net, src.label, unescape(p[1]), p[0].toLongOrNull() ?: 0L) else null })
     }.getOrNull()
 
     private fun writeFile(net: String, l: List<Story>) {

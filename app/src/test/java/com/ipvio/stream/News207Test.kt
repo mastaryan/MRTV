@@ -223,4 +223,11 @@ class News207Test {
         assertEquals("Tom & Jerry", NewsFeeds.unescape("Tom &amp; Jerry"))
         assertEquals("bad &#99999999; stays", NewsFeeds.unescape("bad &#99999999; stays"))
     }
+
+    @Test fun localStationChipShowsTheStationNotTheTag() {
+        assertEquals("NBC 5 Chicago (WMAQ)", NewsLogic.shortName("US: NBC 5 Chicago (WMAQ) HD"))
+        assertEquals("NBC 5 Chicago WMAQ", NewsLogic.shortName("US: NBC 5 Chicago WMAQ"))
+        assertEquals("CHICAGO CBS 2", NewsLogic.shortName("CHICAGO CBS 2 HD"))
+        assertEquals("HD", NewsLogic.shortName("HD"))
+    }
 }

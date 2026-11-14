@@ -73,6 +73,14 @@ object NewsLogic {
         return tag to t.lowercase().replace(SEP, " ").trim()
     }
 
+    /** Readable name without the provider tag and quality marks: "US: NBC 5 Chicago (WMAQ) HD" → "NBC 5 Chicago (WMAQ)". */
+    fun shortName(title: String): String {
+        var t = title
+        repeat(2) { val mm = TAG.find(t); if (mm != null && mm.range.last + 1 < t.length) t = t.substring(mm.range.last + 1) }
+        val s = QUALITY.replace(t, " ").replace(Regex("""\s+"""), " ").trim().trim('-', '|', '·').trim()
+        return s.ifBlank { title.trim() }
+    }
+
     private val US_TAGS = setOf("US", "USA", "NA")
     /** English feeds from neighbours, used only when the playlist has no US one for a channel. */
     private val EN_TAGS = setOf("CA", "CAR", "UK", "ENG", "EN", "NZ", "AU")
@@ -130,7 +138,7 @@ object NewsLogic {
     fun families(live: List<Item>, localNbc: Item?, lowMem: Boolean = false, dead: (Item) -> Boolean = { false }): List<FamilyCard> =
         FAMILIES.mapNotNull { f ->
             val found = resolve(f.members, live, lowMem, dead).toMutableList()
-            if (f === NBC && localNbc != null) found.add(Found(Member("nbclocal", localNbc.title, Regex("^$"), "nbc"), localNbc))
+            if (f === NBC && localNbc != null) found.add(Found(Member("nbclocal", shortName(localNbc.title), Regex("^$"), "nbc"), localNbc))
             if (found.isEmpty()) null else FamilyCard(f, found)
         }
 
