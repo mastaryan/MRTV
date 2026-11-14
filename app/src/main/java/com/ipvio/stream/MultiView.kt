@@ -83,6 +83,17 @@ object MultiViewLogic {
 
     /** HTTP answers that mean "your login allows no more connections at the same time". */
     fun isConnectionLimit(status: Int): Boolean = status == 401 || status == 403 || status == 429 || status == 458 || status == 509
+
+    /** 2.0.7 watchdog for a live tile / second picture: how long a frozen picture is tolerated before the stream is reopened. */
+    const val STUCK_MS = 12_000L
+    const val WATCH_MS = 3_000L
+
+    /**
+     * Is the live picture stuck? Ended (the provider closed the stream), or no progress for [STUCK_MS] although it should
+     * play (buffering forever, or a jump in the stream's clock that freezes the picture). [sinceMs] = time without progress.
+     */
+    fun stuck(ended: Boolean, failed: Boolean, playWhenReady: Boolean, sinceMs: Long): Boolean =
+        !failed && (ended || (playWhenReady && sinceMs >= STUCK_MS))
 }
 
 /**

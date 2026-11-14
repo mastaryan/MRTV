@@ -114,4 +114,12 @@ class MultiView207Test {
             assertEquals(1, rule.onAllNodesWithTag("mv-failed", useUnmergedTree = true).fetchSemanticsNodes().size)
         } finally { srv.stop(0) }
     }
+
+    @Test fun watchdogReopensOnlyEndedOrFrozenLiveTiles() {
+        assertTrue(MultiViewLogic.stuck(ended = true, failed = false, playWhenReady = true, sinceMs = 0))
+        assertTrue(MultiViewLogic.stuck(false, false, true, MultiViewLogic.STUCK_MS))
+        assertFalse(MultiViewLogic.stuck(false, false, true, MultiViewLogic.STUCK_MS - 1))
+        assertFalse(MultiViewLogic.stuck(false, false, false, 60_000))   // paused on purpose
+        assertFalse(MultiViewLogic.stuck(true, true, true, 60_000))      // failed: the message stays, no loop
+    }
 }

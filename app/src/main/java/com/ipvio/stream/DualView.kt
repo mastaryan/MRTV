@@ -111,6 +111,28 @@ internal fun SecondStream(item: Item, split: Boolean, audioOn: Boolean, modifier
         if (p == null || playUrl == null || !openStream(p, playUrl, C.TIME_UNSET)) failed = true
     }
     LaunchedEffect(audioOn) { runCatching { p?.volume = if (audioOn) 1f else 0f } }
+    // 2.0.7 watchdog (live only): a tile whose stream ended or froze (no progress for 12 s) is reopened quietly,
+    // instead of showing a still picture forever. Errors keep going through onPlayerError (one retry, then the message).
+    LaunchedEffect(item.url) {
+        if (p == null || item.kind != Kind.LIVE) return@LaunchedEffect
+        var lastPos = -1L; var since = 0L; var played = false
+        while (true) {
+            kotlinx.coroutines.delay(MultiViewLogic.WATCH_MS)
+            val pos = runCatching { p.currentPosition }.getOrDefault(0L)
+            val playing = runCatching { p.playbackState == Player.STATE_READY && p.isPlaying }.getOrDefault(false)
+            val progress = pos != lastPos && playing
+            if (progress) played = true
+            // Only after the picture has run once: a slow first start is left alone (errors handle that)
+            since = if (progress || !played) 0L else since + MultiViewLogic.WATCH_MS
+            lastPos = pos
+            val ended = runCatching { p.playbackState == Player.STATE_ENDED }.getOrDefault(false)
+            if (MultiViewLogic.stuck(ended, failed, runCatching { p.playWhenReady }.getOrDefault(false), since)) {
+                since = 0L; lastPos = -1L; played = false
+                val playUrl = runCatching { if (StalkerLogic.isItem(item.url)) StalkerApi.resolve(ctx, item.url) else item.url }.getOrNull()
+                if (playUrl != null) runCatching { openStream(p, playUrl, C.TIME_UNSET) }
+            }
+        }
+    }
     val shape = RoundedCornerShape(if (split) 0.dp else 10.dp)
     Box(modifier.clip(shape).background(Color.Black).border(if (split) 0.dp else 2.dp, if (audioOn) Accent2 else Color(0x66FFFFFF), shape)) {
         AndroidView(
