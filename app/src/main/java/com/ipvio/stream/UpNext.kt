@@ -158,16 +158,19 @@ internal fun UpNextCard(next: Episode, remain: () -> Long, auto: Boolean, showOk
     }
 }
 
-/** Game start note (top right). Watch is focused; Back or Close hides it; it closes by itself after a minute. */
+/**
+ * Game start note (top right). Watch is focused; Back, Close or "Don't show for this game" hide it and (2.0.8) mute the
+ * game's further pop-ups: [onClose] gets byUser = true. It closes by itself after a minute (byUser = false, no mute).
+ */
 @Composable
-internal fun GameStartCard(g: SportData.Game, canWatch: Boolean, modifier: Modifier, onClose: () -> Unit, onWatch: () -> Unit) {
+internal fun GameStartCard(g: SportData.Game, canWatch: Boolean, modifier: Modifier, onClose: (byUser: Boolean) -> Unit, onWatch: () -> Unit) {
     val fr = remember { FocusRequester() }
-    androidx.activity.compose.BackHandler { onClose() }
+    androidx.activity.compose.BackHandler { onClose(true) }
     LaunchedEffect(g.key) {
         kotlinx.coroutines.delay(150)
         runCatching { fr.requestFocus() }
         kotlinx.coroutines.delay(GameStartLogic.SHOW_MS)
-        onClose()
+        onClose(false)
     }
     val shape = RoundedCornerShape(DS.RadiusL)
     Row(
@@ -182,6 +185,7 @@ internal fun GameStartCard(g: SportData.Game, canWatch: Boolean, modifier: Modif
             Text(if (canWatch) g.league else "Kein passender Sender gefunden", raw = canWatch, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (canWatch) PillButton("Ansehen", Modifier.focusRequester(fr).testTag("game-watch"), light = true) { onWatch() }
-        PillButton("Schließen", if (canWatch) Modifier.testTag("game-close") else Modifier.focusRequester(fr).testTag("game-close")) { onClose() }
+        PillButton("Schließen", if (canWatch) Modifier.testTag("game-close") else Modifier.focusRequester(fr).testTag("game-close")) { onClose(true) }
+        PillButton("Für dieses Spiel nicht zeigen", Modifier.testTag("game-mute")) { onClose(true) }
     }
 }

@@ -1053,7 +1053,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         }
     }
     LaunchedEffect(controls) { if (!controls) { lastPanel = Panel.NONE; focusSeek = false; ctrlLabel = "" } }
-    LaunchedEffect(controls, panel, showChannels, showCats, showGuide) {
+    LaunchedEffect(controls, panel, showChannels, showCats, showGuide, SportAlerts.focusBack) {
         delay(40)
         // Focus is tried up to 6 times: lists sometimes need a moment until the target is drawn.
         // Without focus the keys would go nowhere and the list seems "stuck".

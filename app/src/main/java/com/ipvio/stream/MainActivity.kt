@@ -412,6 +412,10 @@ private fun AppContent() {
         val d = detail
         val b = browse
         val c = cats
+        // 2.0.8: a sports pop-up that had the focus closed: outside the player the content takes it back (the player does it itself)
+        LaunchedEffect(SportAlerts.focusBack) {
+            if (SportAlerts.focusBack > 0 && playing == null) { kotlinx.coroutines.delay(60); runCatching { ContentFocus.req.requestFocus() } }
+        }
         when {
             p != null -> {
                 val zap = if (p.live || p.archive != null) {
@@ -529,7 +533,12 @@ private fun AppContent() {
             val hits = remember(g.key, liveAll) { runCatching { SportWatch.channels(g, HiddenChannels.visible(liveAll)) }.getOrDefault(emptyList()) }
             if (GameStartLogic.alreadyWatching(p?.itemId, hits.map { it.id })) SideEffect { SportAlerts.startNote = null }
             else if (remindNow == null && !adding && Renewal.popupExp == null && !Renewal.ended)
-                GameStartCard(g, hits.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 32.dp), onClose = { SportAlerts.startNote = null }) {
+                GameStartCard(g, hits.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 32.dp), onClose = { byUser ->
+                    // 2.0.8: closing the note mutes this game's further pop-ups (until it ends); the screen below gets the focus back
+                    if (byUser) SportAlerts.muteGame(ctx, g.key, g.start)
+                    SportAlerts.startNote = null
+                    SportAlerts.focusBack++
+                }) {
                     SportAlerts.startNote = null
                     val ch = hits.firstOrNull()
                     if (ch != null) { top = null; browse = null; cats = null; start(ch, ch.title, ch.url) }

@@ -92,4 +92,9 @@ Punkte¦Pts¦Puan¦Bod.¦Bod.¦Poeni¦Pts¦Pts¦Punti¦Ptn
 Diese Woche¦This week¦Bu hafta¦Ove sedmice¦Ovaj tjedan¦Ove nedelje¦Esta semana¦Cette semaine¦Questa settimana¦Deze week
 1 Sender¦1 channel¦1 kanal¦1 kanal¦1 program¦1 kanal¦1 canal¦1 chaîne¦1 canale¦1 zender
 1 Sender in dieser Familie¦1 channel in this family¦Bu ailede 1 kanal¦1 kanal u ovoj porodici¦1 program u ovoj obitelji¦1 kanal u ovoj porodici¦1 canal en esta familia¦1 chaîne dans cette famille¦1 canale in questa famiglia¦1 zender in deze familie
+Sport-Hinweise¦Sports notifications¦Spor bildirimleri¦Sportska obavještenja¦Sportske obavijesti¦Sportska obaveštenja¦Avisos deportivos¦Alertes sportives¦Avvisi sportivi¦Sportmeldingen
+Hinweise zum Spielbeginn¦Game start notes¦Maç başlangıç bildirimleri¦Obavještenja o početku utakmice¦Obavijesti o početku utakmice¦Obaveštenja o početku utakmice¦Avisos de inicio de partido¦Alertes de début de match¦Avvisi di inizio partita¦Meldingen bij aftrap
+Punkte-Pop-ups¦Score pop-ups¦Skor bildirimleri¦Obavještenja o rezultatu¦Obavijesti o rezultatu¦Obaveštenja o rezultatu¦Avisos de marcador¦Alertes de score¦Avvisi del punteggio¦Score-meldingen
+Für dieses Spiel nicht zeigen¦Don't show for this game¦Bu maç için gösterme¦Ne prikazuj za ovu utakmicu¦Ne prikazuj za ovu utakmicu¦Ne prikazuj za ovu utakmicu¦No mostrar en este partido¦Ne plus afficher pour ce match¦Non mostrare per questa partita¦Niet tonen voor deze wedstrijd
+„Nur Favoriten“: nur Spiele deiner Lieblingsteams. „An“: auch Spiele, die du für die Ergebnis-Einblendung ausgewählt hast. Schließt du einen Hinweis, kommen für dieses Spiel keine weiteren, bis es vorbei ist.¦"Favorites only": only games of your favorite teams. "On": also games you picked for the score overlay. If you close a note, that game sends no more until it ends.
 """

@@ -1236,6 +1236,12 @@ private fun LivePage(ctx: Context) {
     CatchupSection()
     LiveBufferSection(ctx)
     ReminderSettingsSection(ctx)
+    // 2.0.8: sports pop-ups for your starred games (favorite teams + games picked for the score overlay)
+    SportAlerts.init(ctx)
+    SectionTitle("Sport-Hinweise")
+    SelectRow("Hinweise zum Spielbeginn", SportNotify.MODE_NAMES[SportAlerts.startMode], SportNotify.MODE_NAMES, SportAlerts.startMode) { SportAlerts.setStartMode(ctx, it) }
+    SelectRow("Punkte-Pop-ups", SportNotify.MODE_NAMES[SportAlerts.scoreMode], SportNotify.MODE_NAMES, SportAlerts.scoreMode) { SportAlerts.setScoreMode(ctx, it) }
+    Hint("„Nur Favoriten“: nur Spiele deiner Lieblingsteams. „An“: auch Spiele, die du für die Ergebnis-Einblendung ausgewählt hast. Schließt du einen Hinweis, kommen für dieses Spiel keine weiteren, bis es vorbei ist.")
 }
 
 @Composable
