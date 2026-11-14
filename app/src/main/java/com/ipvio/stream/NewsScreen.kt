@@ -316,7 +316,7 @@ private fun NewsStoryCard(s: NewsFeeds.Story, watch: String?, ago: String, modif
     var f by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(dpx(10))
     Column(
-        newsCardMod(modifier.width(dpx(300)).height(dpx(120)), f, shape).onFocusChanged { f = it.isFocused }.clickable(onClick = onClick)
+        newsCardMod(modifier.width(dpx(300)).height(dpx(138)), f, shape).onFocusChanged { f = it.isFocused }.clickable(onClick = onClick)
             .padding(dpx(12)).testTag("news-story"),
         verticalArrangement = Arrangement.spacedBy(dpx(6))
     ) {

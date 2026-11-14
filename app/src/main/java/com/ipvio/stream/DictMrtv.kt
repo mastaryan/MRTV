@@ -74,7 +74,7 @@ Sortiert nach den Sendern, die du am meisten schaust¦Ordered toward the network
 Lokale Nachrichten¦Local news¦Yerel haberler¦Lokalne vijesti¦Lokalne vijesti¦Lokalne vesti¦Noticias locales¦Infos locales¦Notizie locali¦Lokaal nieuws
 Aus deiner gespeicherten Stadt¦From your saved city¦Kayıtlı şehrinden¦Iz tvog spremljenog grada¦Iz tvojeg spremljenog grada¦Iz tvog sačuvanog grada¦De tu ciudad guardada¦De ta ville enregistrée¦Dalla tua città salvata¦Uit je opgeslagen stad
 OK · alle Sender¦OK · all channels¦OK · tüm kanallar¦OK · svi kanali¦OK · svi programi¦OK · svi kanali¦OK · todos los canales¦OK · toutes les chaînes¦OK · tutti i canali¦OK · alle zenders
-OK · {0} live ansehen¦OK · watch {0} live¦OK · {0} canlı izle¦OK · gledaj {0} uživo¦OK · gledaj {0} uživo¦OK · gledaj {0} uživo¦OK · ver {0} en directo¦OK · regarder {0} en direct¦OK · guarda {0} in diretta¦OK · {0} live kijken
+OK · {0} live ansehen¦OK · watch {0}¦OK · {0} canlı izle¦OK · gledaj {0} uživo¦OK · gledaj {0} uživo¦OK · gledaj {0} uživo¦OK · ver {0} en directo¦OK · regarder {0} en direct¦OK · guarda {0} in diretta¦OK · {0} live kijken
 EILMELDUNG¦BREAKING¦SON DAKİKA¦HITNO¦HITNO¦HITNO¦ÚLTIMA HORA¦DERNIÈRE MINUTE¦ULTIM'ORA¦BREAKING
 {#0} Sender in dieser Familie¦{#0} channels in this family¦Bu ailede {#0} kanal¦{#0} kanala u ovoj porodici¦{#0} programa u ovoj obitelji¦{#0} kanala u ovoj porodici¦{#0} canales en esta familia¦{#0} chaînes dans cette famille¦{#0} canali in questa famiglia¦{#0} zenders in deze familie
 OK zum Ansehen · Zurück führt zu den Nachrichten¦OK to watch · Back returns to News¦İzlemek için OK · Geri haberlere döner¦OK za gledanje · Nazad vodi na vijesti¦OK za gledanje · Natrag vodi na vijesti¦OK za gledanje · Nazad vodi na vesti¦OK para ver · Atrás vuelve a Noticias¦OK pour regarder · Retour revient aux infos¦OK per guardare · Indietro torna alle notizie¦OK om te kijken · Terug gaat naar Nieuws
@@ -90,4 +90,6 @@ Prognose¦Proj.¦Tahmin¦Proj.¦Proj.¦Proj.¦Proy.¦Proj.¦Proiez.¦Prog.
 Punkte¦Pts¦Puan¦Bod.¦Bod.¦Poeni¦Pts¦Pts¦Punti¦Ptn
 Ø Prognose¦Proj./game¦Tahmin/maç¦Proj./utak.¦Proj./utak.¦Proj./utak.¦Proy./partido¦Proj./match¦Proiez./gara¦Prog./wedstr.
 Diese Woche¦This week¦Bu hafta¦Ove sedmice¦Ovaj tjedan¦Ove nedelje¦Esta semana¦Cette semaine¦Questa settimana¦Deze week
+1 Sender¦1 channel¦1 kanal¦1 kanal¦1 program¦1 kanal¦1 canal¦1 chaîne¦1 canale¦1 zender
+1 Sender in dieser Familie¦1 channel in this family¦Bu ailede 1 kanal¦1 kanal u ovoj porodici¦1 program u ovoj obitelji¦1 kanal u ovoj porodici¦1 canal en esta familia¦1 chaîne dans cette famille¦1 canale in questa famiglia¦1 zender in deze familie
 """

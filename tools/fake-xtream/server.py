@@ -42,7 +42,10 @@ class H(BaseHTTPRequestHandler):
             if a == "get_live_streams": return self.send(json.dumps(CH).encode())
             if a in ("get_vod_categories","get_series_categories"): return self.send(json.dumps([{"category_id":"9","category_name":"Movies","parent_id":0}]).encode())
             if a == "get_vod_streams": return self.send(json.dumps([{"num":1,"name":"Test Movie (2020)","stream_type":"movie","stream_id":9001,"stream_icon":"","rating":"","added":"0","category_id":"9","container_extension":"mp4"}]).encode())
-            if a == "get_series": return self.send(b"[]")
+            if a == "get_series": return self.send(json.dumps([{"num":1,"name":"Test Series","series_id":7001,"cover":"","plot":"Smoke test series","category_id":"9","last_modified":"0"}]).encode() if MEDIA else b"[]")
+            if a == "get_series_info":
+                eps = [{"id":str(8000+k),"episode_num":k,"title":"Episode %d" % k,"container_extension":"mp4","season":1,"info":{"duration_secs":45}} for k in (1,2,3)]
+                return self.send(json.dumps({"info":{"name":"Test Series","plot":"Smoke test series"},"seasons":[{"season_number":1,"name":"Season 1"}],"episodes":{"1":eps}}).encode())
             if a == "get_short_epg": return self.send(b'{"epg_listings":[]}')
             return self.send(b"[]")
         if u.path.endswith("xmltv.php"):
@@ -51,5 +54,38 @@ class H(BaseHTTPRequestHandler):
             for i in range(0, len(body), step):
                 self.wfile.write(body[i:i+step]); self.wfile.flush(); time.sleep(EPG_DELAY/n)
             return
+        if MEDIA and u.path.startswith("/live/") and os.path.exists(os.path.join(MEDIA, "live.ts")):
+            return self.live(os.path.join(MEDIA, "live.ts"))
+        if MEDIA and (u.path.startswith("/movie/") or u.path.startswith("/series/")):
+            p = os.path.join(MEDIA, "movie.mp4" if u.path.startswith("/movie/") else "episode.mp4")
+            if os.path.exists(p): return self.file(p)
         self.send_response(404); self.send_header("Content-Length","0"); self.end_headers()
+    def live(self, p):
+        # endless live stream: the test file in a loop at roughly its own bitrate (no Content-Length)
+        data = open(p, "rb").read(); rate = len(data) / 20.0
+        self.send_response(200); self.send_header("Content-Type", "video/mp2t"); self.send_header("Connection", "close"); self.end_headers()
+        try:
+            while True:
+                for i in range(0, len(data), 188 * 200):
+                    chunk = data[i:i + 188 * 200]; self.wfile.write(chunk); self.wfile.flush(); time.sleep(len(chunk) / rate)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+    def file(self, p):
+        size = os.path.getsize(p); rng = self.headers.get("Range"); start, end = 0, size - 1
+        if rng and rng.startswith("bytes="):
+            a, _, b = rng[6:].partition("-"); start = int(a or 0); end = int(b) if b else size - 1
+        self.send_response(206 if rng else 200); self.send_header("Content-Type", "video/mp4"); self.send_header("Accept-Ranges", "bytes")
+        if rng: self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+        self.send_header("Content-Length", str(end - start + 1)); self.end_headers()
+        try:
+            with open(p, "rb") as fh:
+                fh.seek(start); left = end - start + 1
+                while left > 0:
+                    b = fh.read(min(65536, left))
+                    if not b: break
+                    self.wfile.write(b); left -= len(b)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+# Optional media for emulator smoke tests: FAKE_XTREAM_MEDIA=<dir with live.ts, movie.mp4, episode.mp4>
+MEDIA = os.environ.get("FAKE_XTREAM_MEDIA", "")
 ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv)>1 else 8088), H).serve_forever()

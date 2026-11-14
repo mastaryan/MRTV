@@ -152,6 +152,14 @@ class News207Test {
         assertFalse(MenuLogic.NEWS in MenuLogic.parseHidden(MenuLogic.DEFAULT_HIDDEN))
     }
 
+    /** Smoke test found it: the home screen kept a fixed list of 11 scroll states, so returning to the News tab (11) crashed. */
+    @Test fun everyMenuAreaHasAScrollState() {
+        val src = java.io.File("src/main/java/com/ipvio/stream/MainActivity.kt").readText()
+        assertTrue(src.contains("List(MenuLogic.COUNT) { rememberLazyListState() }"))
+        val home = java.io.File("src/main/java/com/ipvio/stream/HomeScreen.kt").readText()
+        assertFalse(Regex("""states\[tab\]""").containsMatchIn(home))
+    }
+
     @Test fun tickerSettingDefaultsOffAndIsSaved() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         General.init(ctx)

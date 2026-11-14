@@ -403,7 +403,7 @@ fun HomeScreen(
             delay(1200)
             if (LastFocus.pending != null) {
                 LastFocus.pending = null
-                val st = states[tab]
+                val st = states[tab.coerceIn(0, states.lastIndex)]
                 val atTop = (tab == 0 && st.firstVisibleItemIndex == 0) || (tab in 1..2 && st.firstVisibleItemIndex <= 1)
                 if (atTop) runCatching { ContentFocus.req.requestFocus() }
             }
@@ -451,7 +451,7 @@ fun HomeScreen(
     // Movies/series: Back from the rows leads first to the tabs at the top, from there into the sidebar
     BackHandler(enabled = !inSidebar && !inHeader && isVod && all.isNotEmpty()) {
         scope.launch {
-            runCatching { states[tab].scrollToItem(0) }
+            runCatching { states[tab.coerceIn(0, states.lastIndex)].scrollToItem(0) }
             repeat(8) {
                 delay(60)
                 if (runCatching { HeaderFocus.firstTab.requestFocus() }.getOrDefault(false)) return@launch
@@ -555,12 +555,12 @@ fun HomeScreen(
                 // The selected row stays in the lower half (PivotSpec); rows above are hidden so that at the top
                 // title and info of the selected title are free (billboard)
                 else -> CompositionLocalProvider(
-                    LocalCardGrid provides grid, LocalScrollTop provides { states[tab].scrollToItem(0) },
+                    LocalCardGrid provides grid, LocalScrollTop provides { states[tab.coerceIn(0, states.lastIndex)].scrollToItem(0) },
                     androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides (if (bbTab) pivotSpec else SmoothSpec)
                 ) { LazyColumn(Modifier.fillMaxSize().onGloballyPositioned { listTop[0] = it.positionInRoot().y }.drawWithContent {
                     // While the info is at the top (also while fading out): everything above the selected row is gone, the big picture always.
                     val ct = if (bbTab && bbA() > 0.01f) {
-                        val li = states[tab].layoutInfo
+                        val li = states[tab.coerceIn(0, states.lastIndex)].layoutInfo
                         val co = Billboard.focusCo
                         var edge = size.height * 0.5f - dpx(140).toPx()
                         if (Billboard.focused != null && co != null && co.isAttached) {
@@ -572,7 +572,7 @@ fun HomeScreen(
                         edge.coerceIn(0f, size.height * 0.75f)
                     } else 0f
                     if (ct > 1f) clipRect(top = ct) { this@drawWithContent.drawContent() } else drawContent()
-                }, state = states[tab], contentPadding = PaddingValues(bottom = dpx(420))) {
+                }, state = states[tab.coerceIn(0, states.lastIndex)], contentPadding = PaddingValues(bottom = dpx(420))) {
                     when (tab) {
                         0 -> {
                             // Order and selection of the blocks: Settings > Customize home (HomeLayout)
@@ -644,7 +644,7 @@ fun HomeScreen(
                             val noun = if (isM) "Filme" else "Serien"
                             val kind = if (isM) Kind.MOVIE else Kind.SERIES
                             val groups = if (isM) movieG else seriesG
-                            if (ready.isNotEmpty()) item(key = "hero$tab") { Hero(ready.toList(), heroH, false, onOpen, onPlayNow, header, { heroScroll(states[tab]) }) { scope.launch { states[tab].animateScrollToItem(0) } } }
+                            if (ready.isNotEmpty()) item(key = "hero$tab") { Hero(ready.toList(), heroH, false, onOpen, onPlayNow, header, { heroScroll(states[tab.coerceIn(0, states.lastIndex)]) }) { scope.launch { states[tab.coerceIn(0, states.lastIndex)].animateScrollToItem(0) } } }
                             else item(key = "top$tab") { header(Modifier) }
                             // Popular (trending, otherwise top rated) directly under the big picture. First row:
                             // "Show all" up = profile at the top right, left = "To list" in the picture

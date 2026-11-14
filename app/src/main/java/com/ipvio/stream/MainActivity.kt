@@ -206,11 +206,8 @@ private fun AppContent() {
     var playing by remember { mutableStateOf<PlayReq?>(null) }
     var tab by remember { mutableStateOf(SettingsLogic.resolveStartTab(General.startTab, AppSettings.menuOrder.toList(), AppSettings.menuHidden.toList())) }
     val gridState = remember(browse) { LazyGridState() }
-    val states = listOf(
-        rememberLazyListState(), rememberLazyListState(), rememberLazyListState(),
-        rememberLazyListState(), rememberLazyListState(), rememberLazyListState(), rememberLazyListState(),
-        rememberLazyListState(), rememberLazyListState(), rememberLazyListState(), rememberLazyListState()
-    )
+    // One scroll state per menu area (2.0.7: sized by MenuLogic.COUNT – a fixed list of 11 crashed on the new News tab)
+    val states = List(MenuLogic.COUNT) { rememberLazyListState() }
 
     // New app version on GitHub? Check silently once a day; a find appears in the bell at the top right.
     LaunchedEffect(Unit) {
