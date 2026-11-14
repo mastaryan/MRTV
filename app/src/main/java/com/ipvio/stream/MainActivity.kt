@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -158,7 +159,12 @@ fun App(pick: Boolean = false) {
         if (!picked) ProfilePicker { id -> Profiles.select(c, id); AppSettings.init(c); Parental.init(c); LangFilter.init(c); Boomer.init(c); HomeLayout.init(c); BoomerLayout.init(c); picked = true }
         else {
             LaunchedEffect(Unit) { delay(10_000); runCatching { SportAlerts.run(c.applicationContext) } }   // after the start: the playlist and the home screen come first
-            Box(Modifier.fillMaxSize()) { AppContent(); SportAlertHost() }
+            // 2.0.8: keys for a showing sports pop-up go to it first (Menu = options, Back = close), all others pass through
+            Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                val t = e.nativeKeyEvent.action
+                if (t != android.view.KeyEvent.ACTION_DOWN && t != android.view.KeyEvent.ACTION_UP) false
+                else SportAlerts.onKey(c.applicationContext, e.nativeKeyEvent.keyCode, t == android.view.KeyEvent.ACTION_DOWN)
+            }) { AppContent(); SportAlertHost() }
         }
         // New version available: dialog with one button (above every screen)
         UpdatePromptHost()
@@ -412,6 +418,19 @@ private fun AppContent() {
         val d = detail
         val b = browse
         val c = cats
+        // 2.0.8: Watch on a sports pop-up: the game's channel (team-channel matching as in Sports), else the game in Sports
+        LaunchedEffect(SportAlerts.watchReq) {
+            val g = SportAlerts.watchReq ?: return@LaunchedEffect
+            SportAlerts.watchReq = null
+            val ch = runCatching { SportWatch.channels(g, HiddenChannels.visible(liveAll)) }.getOrDefault(emptyList()).firstOrNull()
+            if (ch != null) { top = null; browse = null; cats = null; start(ch, ch.title, ch.url) }
+            else {
+                HubMemory.keep = listOf(HubPage.Match(g))
+                playing = null; top = null; browse = null; cats = null
+                AppNav.focusTab = MenuLogic.SPORT
+                tab = MenuLogic.SPORT
+            }
+        }
         // 2.0.8: a sports pop-up that had the focus closed: outside the player the content takes it back (the player does it itself)
         LaunchedEffect(SportAlerts.focusBack) {
             if (SportAlerts.focusBack > 0 && playing == null) { kotlinx.coroutines.delay(60); runCatching { ContentFocus.req.requestFocus() } }

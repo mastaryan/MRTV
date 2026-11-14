@@ -78,7 +78,7 @@ class SportNotify208Test {
 
     @Test fun muteSurvivesAppRestartAndClosesThatGamesPopups() {
         val g = game("401", 1, now - 600)
-        SportAlerts.current = SportAlerts.Alert("Score!", "CHI 7 : 0 DET", g.key, g.start)
+        SportAlerts.current = SportAlerts.Alert("Score!", "CHI 7 : 0 DET", g)
         SportAlerts.startNote = g
         SportAlerts.muteGame(ctx, g.key, g.start)
         assertNull(SportAlerts.current); assertNull(SportAlerts.startNote)
@@ -86,7 +86,7 @@ class SportNotify208Test {
         SportAlerts.resetForTest(); SportAlerts.init(ctx)                // app restarted
         assertTrue(SportAlerts.isMuted(g.key))
         // A pop-up of another game is not touched
-        val other = SportAlerts.Alert("Score!", "x", "NFL|402", now)
+        val other = SportAlerts.Alert("Score!", "x", game("402", 1, now))
         SportAlerts.current = other
         SportAlerts.muteGame(ctx, g.key, g.start)
         assertSame(other, SportAlerts.current)
@@ -104,25 +104,84 @@ class SportNotify208Test {
         d.forget("g"); assertTrue(d.firstTime("g", 7, 0))
     }
 
-    @Test fun popupButtonIsFocusedAndMutesTheGame() {
+    private val BACK = android.view.KeyEvent.KEYCODE_BACK
+    private val MENU = android.view.KeyEvent.KEYCODE_MENU
+    private fun press(k: Int) = SportAlerts.onKey(ctx, k, true) to SportAlerts.onKey(ctx, k, false)
+
+    @Test fun scorePopupTakesNoFocusAndOtherKeysPassThrough() {
         val g = game("501", 1, now - 300)
-        SportAlerts.current = SportAlerts.Alert("Punkte!", "CHI 7 : 0 DET", g.key, g.start)
+        SportAlerts.current = SportAlerts.Alert("Punkte!", "CHI 7 : 0 DET", g)
         rule.setContent { SportAlertHost() }
         rule.mainClock.advanceTimeBy(400); rule.waitForIdle()
-        rule.onNodeWithTag("popup-mute").assertIsFocused()
-        assertTrue(rule.onAllNodesWithText("Don't show for this game").fetchSemanticsNodes().isNotEmpty())
-        rule.onNodeWithTag("popup-mute").performClick()
-        rule.waitForIdle()
+        rule.onNodeWithTag("popup-hint").assertExists()
+        assertTrue(rule.onAllNodesWithText("Menu: options · Back: close").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithTag("popup-watch").fetchSemanticsNodes().isEmpty())     // no buttons, nothing focused
+        // Up / Down / OK / Left / Right keep working on the player
+        for (k in listOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+            assertEquals(false to false, press(k))
+        assertSame(g, SportAlerts.current?.game)
+    }
+
+    @Test fun backClosesThePopupMutesTheGameAndIsConsumed() {
+        val g = game("502", 1, now - 300)
+        SportAlerts.current = SportAlerts.Alert("Punkte!", "x", g)
+        assertEquals(true to true, press(BACK))                       // both halves consumed: player never sees this Back
         assertNull(SportAlerts.current)
         assertTrue(SportAlerts.isMuted(g.key))
-        assertTrue(rule.onAllNodesWithTag("sport-popup").fetchSemanticsNodes().isEmpty())
+        assertEquals(false to false, press(BACK))                     // next Back belongs to the player again
+    }
+
+    @Test fun backUpIsConsumedEvenIfThePopupClosedInBetween() {
+        val g = game("503", 1, now - 300)
+        SportAlerts.current = SportAlerts.Alert("Punkte!", "x", g)
+        assertTrue(SportAlerts.onKey(ctx, BACK, true))
+        SportAlerts.current = null                                     // closed by itself between key down and up
+        assertTrue(SportAlerts.onKey(ctx, BACK, false))               // no stray Back for the player (no Back-twice)
+        assertFalse(SportAlerts.isMuted(g.key))
+    }
+
+    @Test fun menuOpensOptionsWithWatchFocusedAndBackReturnsToThePlayer() {
+        val g = game("504", 1, now - 300)
+        SportAlerts.current = SportAlerts.Alert("Punkte!", "x", g)
+        rule.setContent { SportAlertHost() }
+        rule.waitForIdle()
+        val before = SportAlerts.focusBack
+        assertEquals(true to true, press(MENU))
+        rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
+        rule.onNodeWithTag("popup-watch").assertIsFocused()
+        rule.onNodeWithTag("popup-mute").assertExists()
+        assertEquals(true to true, press(BACK))                       // leaves the options only
+        rule.waitForIdle()
+        assertFalse(SportAlerts.options)
+        assertEquals(before + 1, SportAlerts.focusBack)               // player takes the focus back
+        assertSame(g, SportAlerts.current?.game)                      // pop-up still there, game not muted
+        assertFalse(SportAlerts.isMuted(g.key))
+    }
+
+    @Test fun optionsMuteAndWatch() {
+        val g = game("505", 1, now - 300)
+        SportAlerts.current = SportAlerts.Alert("Punkte!", "x", g)
+        rule.setContent { SportAlertHost() }
+        rule.waitForIdle()
+        press(MENU); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
+        rule.onNodeWithTag("popup-mute").performClick(); rule.waitForIdle()
+        assertNull(SportAlerts.current); assertTrue(SportAlerts.isMuted(g.key)); assertFalse(SportAlerts.options)
+        // Watch: asks the app to tune to the game (channel or Sports), closes the pop-up, does not mute
+        val h = game("506", 1, now - 300)
+        SportAlerts.current = SportAlerts.Alert("Punkte!", "x", h)
+        rule.waitForIdle()
+        press(MENU); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
+        rule.onNodeWithTag("popup-watch").performClick(); rule.waitForIdle()
+        assertSame(h, SportAlerts.watchReq); assertNull(SportAlerts.current); assertFalse(SportAlerts.isMuted(h.key))
     }
 
     @Test fun popupWithoutGameHasNoButton() {
         SportAlerts.current = SportAlerts.Alert("Punkte!", "x")
         rule.setContent { SportAlertHost() }
         rule.mainClock.advanceTimeBy(400); rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithTag("popup-mute").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("popup-hint").fetchSemanticsNodes().isEmpty())
+        assertEquals(false to false, press(BACK)); assertEquals(false to false, press(MENU))   // keys untouched
     }
 
     @Test fun kickoffNoteKeepsWatchFocusedAndEveryCloseIsByUser() {
@@ -142,7 +201,7 @@ class SportNotify208Test {
         I18nCore.load(DictA, DictB, DictC, DictD, DictE, DictF, DictG, DictH, DictI, DictJ, DictK, DictMrtv, com.ipvio.stream.locals.DictLocals)
         val en = mapOf(
             "Sport-Hinweise" to "Sports notifications", "Hinweise zum Spielbeginn" to "Game start notes", "Punkte-Pop-ups" to "Score pop-ups",
-            "Für dieses Spiel nicht zeigen" to "Don't show for this game", "Nur Favoriten" to "Favorites only", "Aus" to "Off", "An" to "On"
+            "Für dieses Spiel nicht zeigen" to "Don't show for this game", "Menü: Optionen · Zurück: schließen" to "Menu: options · Back: close", "Nur Favoriten" to "Favorites only", "Aus" to "Off", "An" to "On"
         )
         en.forEach { (de, e) -> assertEquals(de, e, I18nCore.translate(de, 1)) }
         assertTrue(I18nCore.translate("„Nur Favoriten“: nur Spiele deiner Lieblingsteams. „An“: auch Spiele, die du für die Ergebnis-Einblendung ausgewählt hast. Schließt du einen Hinweis, kommen für dieses Spiel keine weiteren, bis es vorbei ist.", 1).startsWith("\"Favorites only\""))

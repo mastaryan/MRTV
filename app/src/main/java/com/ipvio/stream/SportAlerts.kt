@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +37,11 @@ import kotlinx.coroutines.coroutineScope
  * The delay holds notifications back in case you watch the game itself with a delay (IPTV often lags 20–60 s).
  */
 object SportAlerts {
-    /** [gameKey] = the game ("league|id") for "Don't show for this game"; null = no game behind it. */
-    class Alert(val title: String, val text: String, val gameKey: String? = null, val start: Long = 0L)
+    /** [game] = the game behind the pop-up (Watch / "Don't show for this game"); null = none. */
+    class Alert(val title: String, val text: String, val game: SportData.Game? = null) {
+        val gameKey: String? get() = game?.key
+        val start: Long get() = game?.start ?: 0L
+    }
 
     var current by mutableStateOf<Alert?>(null)
     /** 2.0.7: a starred game (your team / picked for the overlay) just started: corner note with "Watch" (see GameStartCard). */
@@ -53,6 +55,45 @@ object SportAlerts {
     private var mutes = SportNotify.Mutes()
     /** Bumped when a pop-up that had the focus closes, so the screen below takes the focus back. */
     var focusBack by mutableIntStateOf(0)
+    /**
+     * 2.0.8 (Ryan): a score pop-up never takes the focus by itself; the remote keeps working on the screen below.
+     * Menu opens its options (Watch / Don't show for this game), Back closes it and mutes the game. Up is not used:
+     * in live TV it changes the channel, in movies it opens the seek bar.
+     */
+    var options by mutableStateOf(false)
+    /** Watch from a pop-up: the app scaffold tunes to the game's channel, or opens the game in Sports (see MainActivity). */
+    var watchReq by mutableStateOf<SportData.Game?>(null)
+    private var backArmed = false
+
+    /** The pop-up that the keys act on: only one with a game behind it. */
+    private fun keyTarget(): Alert? = current?.takeIf { it.game != null }
+
+    /**
+     * Keys while a pop-up shows (called first, from the app's root, before any screen). Returns true when the key was
+     * used for the pop-up; then the screen below never sees it (no channel change, no leaving the player, no Back twice).
+     */
+    fun onKey(c: Context, key: Int, down: Boolean): Boolean {
+        val back = key == android.view.KeyEvent.KEYCODE_BACK
+        if (back && !down && backArmed) {           // the Back press that started on the pop-up ends here too
+            backArmed = false
+            val a = keyTarget()
+            if (options) closeOptions()
+            else if (a != null) muteGame(c, a.gameKey!!, a.start)
+            return true
+        }
+        val a = keyTarget() ?: return false
+        if (back && down) { backArmed = true; return true }
+        if (key == android.view.KeyEvent.KEYCODE_MENU) { if (down) options = true; return true }
+        return false
+    }
+
+    fun closeOptions() { if (options) { options = false; focusBack++ } }
+
+    fun watch(g: SportData.Game) {
+        if (current?.gameKey == g.key) current = null
+        options = false
+        watchReq = g
+    }
     val DELAYS = listOf(0, 30, 60)
     // Mini score (window in the corner while one of your teams plays live)
     var miniOn by mutableStateOf(false)
@@ -110,7 +151,7 @@ object SportAlerts {
     }
 
     /** Tests: read the saved settings again on the next [init]. */
-    internal fun resetForTest() { inited = false; current = null; startNote = null }
+    internal fun resetForTest() { inited = false; current = null; startNote = null; options = false; backArmed = false; watchReq = null }
 
     fun setStartMode(c: Context, m: Int) { startMode = SportNotify.mode(m); prefs(c).edit().putInt("start_mode", startMode).apply() }
     fun setScoreMode(c: Context, m: Int) { scoreMode = SportNotify.mode(m); prefs(c).edit().putInt("score_mode", scoreMode).apply() }
@@ -122,7 +163,7 @@ object SportAlerts {
         init(c)
         mutes.mute(key, start, System.currentTimeMillis() / 1000)
         saveMutes(c)
-        if (current?.gameKey == key) current = null
+        if (current?.gameKey == key) { current = null; closeOptions() }
         if (startNote?.key == key) startNote = null
     }
 
@@ -177,7 +218,7 @@ object SportAlerts {
                         val pin = id in pinned
                         val startOk = SportNotify.allowed(startMode, fav, pin)
                         if (startOk && g.state == 0 && g.start - now in 0..600 && soonDone.add(id)) {
-                            post(Alert(Lang.tr("Dein Team spielt gleich"), g.home.short + " – " + g.away.short + "  ·  " + sportTime(g.start), id, g.start), 0)
+                            post(Alert(Lang.tr("Dein Team spielt gleich"), g.home.short + " – " + g.away.short + "  ·  " + sportTime(g.start), g), 0)
                         }
                         // 2.0.7: at kickoff a note with "Watch" instead of the plain popup (also when the app was opened just after kickoff)
                         if (GameStartLogic.starts(prev?.state, g.state, g.start, now) && startDone.add(id)) {
@@ -186,7 +227,7 @@ object SportAlerts {
                         }
                         if (prev == null) continue
                         if (g.state == 1 && prev.state == 1 && (prev.h != h || prev.a != a) && SportNotify.allowed(scoreMode, fav, pin) && scores.firstTime(id, h, a)) {
-                            launch { post(Alert(Lang.tr("Punkte!"), line, id, g.start), delaySec) }
+                            launch { post(Alert(Lang.tr("Punkte!"), line, g), delaySec) }
                         }
                     }
                 } else { last.clear(); live = emptyList() }
@@ -199,9 +240,13 @@ object SportAlerts {
         if (delaySec > 0) delay(delaySec * 1000L)
         // Muted (or switched off) while the pop-up waited for its delay: drop it
         if (!enabled || isMuted(a.gameKey)) return
+        options = false
         current = a
         delay(9_000L)
-        if (current === a) current = null
+        // Options open: give the viewer time to choose (at most 30 s in all); closing by itself mutes nothing
+        var waited = 9_000L
+        while (current === a && options && waited < 30_000L) { delay(500L); waited += 500L }
+        if (current === a) { current = null; closeOptions() }
     }
 }
 
@@ -217,8 +262,11 @@ fun SportAlertHost() {
         ) {
             Text(a.title, color = Accent2, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
             Text(raw = true, text = a.text, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // 2.0.8: "Don't show for this game" (focused, so the remote reaches it). OK or Back = no more pop-ups for this game.
-            a.gameKey?.let { key -> PopupMuteButton(a, key) }
+            // 2.0.8: no focus by itself. Menu = options (Watch / Don't show for this game), Back = close and mute this game.
+            if (a.game != null) {
+                if (SportAlerts.options) PopupOptions(a, a.game)
+                else Text("Menü: Optionen · Zurück: schließen", color = Color(0xFFB8BDCC), fontSize = 13.sp, modifier = Modifier.testTag("popup-hint"))
+            }
         }
     }
     val games = SportAlerts.live
@@ -328,16 +376,17 @@ private fun MiniTeam(t: SportData.Team, names: Boolean, k: Float, left: Boolean)
 
 private fun Modifier.androidx_size(s: androidx.compose.ui.unit.Dp): Modifier = this.then(Modifier.size(s))
 
-/** 2.0.8: the pop-up's "Don't show for this game" button. Takes the focus while the pop-up shows; gives it back after. */
+/** 2.0.8: the pop-up's options, opened with Menu: Watch (focused) and "Don't show for this game". Back returns to the screen. */
 @Composable
-private fun PopupMuteButton(a: SportAlerts.Alert, key: String) {
+private fun PopupOptions(a: SportAlerts.Alert, g: SportData.Game) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val fr = androidx.compose.runtime.remember(a) { androidx.compose.ui.focus.FocusRequester() }
-    var had by androidx.compose.runtime.remember(a) { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler { SportAlerts.muteGame(ctx, key, a.start) }
-    androidx.compose.runtime.LaunchedEffect(a) { delay(150); runCatching { fr.requestFocus() } }
-    androidx.compose.runtime.DisposableEffect(a) { onDispose { if (had) SportAlerts.focusBack++ } }
+    androidx.compose.runtime.LaunchedEffect(a) { delay(60); runCatching { fr.requestFocus() } }
+    // Pop-up gone while its options were open (replaced by another one): the screen below takes the focus back
+    androidx.compose.runtime.DisposableEffect(a) { onDispose { SportAlerts.closeOptions() } }
     androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-    PillButton("Für dieses Spiel nicht zeigen", Modifier.focusRequester(fr).testTag("popup-mute")
-        .then(Modifier.onFocusChanged { if (it.isFocused) had = true })) { SportAlerts.muteGame(ctx, key, a.start) }
+    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PillButton("Ansehen", Modifier.focusRequester(fr).testTag("popup-watch"), light = true) { SportAlerts.watch(g) }
+        PillButton("Für dieses Spiel nicht zeigen", Modifier.testTag("popup-mute")) { SportAlerts.muteGame(ctx, g.key, g.start) }
+    }
 }
