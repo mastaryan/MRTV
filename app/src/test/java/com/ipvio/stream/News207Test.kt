@@ -216,4 +216,11 @@ class News207Test {
             </channel></rss>"""
         val CNN_XML = """<rss><channel><item><title>Storm heads toward the Gulf Coast - CNN</title><pubDate>Fri, 13 Nov 2026 21:00:00 GMT</pubDate></item></channel></rss>"""
     }
+
+    @Test fun headlinesDecodeNumericAndDoubleEscapedEntities() {
+        assertEquals("Mamta's Family", NewsFeeds.unescape("Mamta&amp;#039;s Family"))
+        assertEquals("It's “big” — A&B", NewsFeeds.unescape("It&#39;s &#8220;big&#8221; &#x2014; A&amp;B"))
+        assertEquals("Tom & Jerry", NewsFeeds.unescape("Tom &amp; Jerry"))
+        assertEquals("bad &#99999999; stays", NewsFeeds.unescape("bad &#99999999; stays"))
+    }
 }

@@ -43,10 +43,16 @@ object NewsFeeds {
     private val TAGS = Regex("""<[^>]+>""")
     private val SPACES = Regex("""\s+""")
 
-    private fun unescape(s: String): String = s
-        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'")
-        .replace("&#8217;", "’").replace("&#8216;", "‘").replace("&#8220;", "“").replace("&#8221;", "”").replace("&#8212;", "—").replace("&#8211;", "–")
-        .replace("&nbsp;", " ").replace("&amp;", "&")
+    private val NUM = Regex("&#(x[0-9a-fA-F]{1,6}|[0-9]{1,7});")
+    private fun numeric(s: String): String = NUM.replace(s) { m ->
+        val v = m.groupValues[1]
+        val cp = runCatching { if (v[0] == 'x') v.substring(1).toInt(16) else v.toInt() }.getOrNull()
+        if (cp != null && cp in 1..0x10FFFF && cp !in 0xD800..0xDFFF) String(Character.toChars(cp)) else m.value
+    }
+    private fun named(s: String): String = s
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&nbsp;", " ")
+    /** Entities, including the double-escaped ones some feeds send ("&amp;#039;" → "'"). */
+    internal fun unescape(s: String): String = named(numeric(named(numeric(s)).replace("&amp;", "&")))
 
     private fun text(raw: String): String = SPACES.replace(TAGS.replace(unescape(CDATA.replace(raw) { it.groupValues[1] }), " "), " ").trim()
 
