@@ -27,6 +27,7 @@ class News207Test {
         NewsFeeds.clearForTest()
         NewsFeeds.cacheDir = null
         NewsData0.last = null
+        NewsFocus.openFam = null; NewsFocus.played = null; NewsFocus.famRow = 0
         fetches = 0
         NewsFeeds.fetcher = { url -> fetches++; if (url.contains("foxnews")) FOX_XML else if (url.contains("google")) CNN_XML else null }
     }
@@ -183,6 +184,18 @@ class News207Test {
         rule.onNodeWithText("3 channels in this family").assertExists()
         rule.onAllNodesWithTag("news-fam-row")[0].performClick()
         assertEquals("USA - FOX NEWS CHANNEL HD", played?.title)
+        // The player replaces the home screen; coming back reopens the same family page
+        assertEquals("fox", NewsFocus.openFam)
+    }
+
+    @Test fun familyPageComesBackAfterThePlayerAndBackLeavesIt() {
+        NewsFocus.openFam = "fox"; NewsFocus.famRow = 1
+        rule.setContent { NewsScreen(panel) { _, _ -> } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("news-family").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("News").performClick()      // the back pill
+        rule.waitForIdle()
+        rule.onNodeWithTag("news-fam-fox").assertExists()
+        assertNull(NewsFocus.openFam)
     }
 
     @Test fun tickerShownOnlyWhenSwitchedOn() {

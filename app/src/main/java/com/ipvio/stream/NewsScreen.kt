@@ -140,21 +140,27 @@ fun NewsScreen(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
         }
         value = NewsFeeds.mix(by, order, if (lowMem) 5 else 10)
     }
-    var openFam by remember { mutableStateOf<String?>(null) }
-    val famReq = remember { HashMap<String, FocusRequester>() }
+    // The open family page and the card to focus survive the player (the home screen leaves composition while playing)
+    var openFam by remember { mutableStateOf(NewsFocus.openFam) }
+    fun setFam(k: String?) { openFam = k; NewsFocus.openFam = k }
+    val reqs = remember { HashMap<String, FocusRequester>() }
     val listState = rememberLazyListState()
     val fam = d?.fams?.firstOrNull { it.family.key == openFam }
     if (fam != null) {
-        BackHandler { openFam = null }
-        NewsFamilyPage(fam, { openFam = null }) { ch -> onPlay(ch, fam.channels.map { it.ch }) }
+        BackHandler { NewsFocus.played = "f" + fam.family.key; setFam(null) }
+        NewsFamilyPage(fam, { NewsFocus.played = "f" + fam.family.key; setFam(null) }) { i, ch -> NewsFocus.famRow = i; onPlay(ch, fam.channels.map { it.ch }) }
         return
     }
-    LaunchedEffect(openFam) {
-        // Back from a family page: focus returns to its card
-        val k = NewsFocus.returnTo ?: return@LaunchedEffect
-        NewsFocus.returnTo = null
-        delay(80); runCatching { famReq[k]?.requestFocus() }
+    // Back from a family page or from the player: focus returns to the card that was opened (else the first card)
+    LaunchedEffect(d != null, openFam) {
+        val k = NewsFocus.played ?: return@LaunchedEffect
+        if (d == null) return@LaunchedEffect
+        NewsFocus.played = null
+        delay(150)
+        val ok = reqs[k]?.let { r -> runCatching { r.requestFocus() }.isSuccess } ?: false
+        if (!ok) runCatching { ContentFocus.req.requestFocus() }
     }
+    fun play(key: String, ch: Item, list: List<Item>) { NewsFocus.played = key; onPlay(ch, list) }
     Column(Modifier.fillMaxSize().testTag("news-tab")) {
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = dpx(30))) {
             item(key = "head") {
@@ -168,35 +174,32 @@ fun NewsScreen(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
             if (d.isEmpty()) {
                 item(key = "empty") { Text("In deiner Playlist wurden keine Nachrichtensender gefunden.", color = Muted, fontSize = spx(16), modifier = Modifier.padding(start = DS.PageX, top = dpx(20))) }
             }
-            var first = true
-            fun firstMod(): Modifier = if (first) { first = false; Modifier.focusRequester(ContentFocus.req) } else Modifier
+            // One focus requester per card (two on one node break requestFocus); the very first card uses ContentFocus.req
+            val firstKey = d.cont.firstOrNull()?.let { "c" + it.id } ?: d.fams.firstOrNull()?.let { "f" + it.family.key } ?: d.other.firstOrNull()?.let { "o" + it.ch.id }
+            fun req(key: String): FocusRequester = if (key == firstKey) ContentFocus.req.also { reqs[key] = it } else reqs.getOrPut(key) { FocusRequester() }
             if (d.cont.isNotEmpty()) {
-                val fm = firstMod()
                 item(key = "cont") {
                     NewsSection("Weiterschauen", "Deine Nachrichtensender")
                     LazyRow(contentPadding = PaddingValues(horizontal = DS.PageX), horizontalArrangement = Arrangement.spacedBy(dpx(12))) {
-                        itemsIndexed(d.cont, key = { _, c -> "c" + c.id }) { i, c -> NewsChannelCard(c, null, dpx(250), if (i == 0) fm else Modifier.trackFocus()) { onPlay(c, d.cont) } }
+                        items(d.cont, key = { "c" + it.id }) { c -> NewsChannelCard(c, null, dpx(250), Modifier.trackFocus(req("c" + c.id))) { play("c" + c.id, c, d.cont) } }
                     }
                 }
             }
             if (d.fams.isNotEmpty()) {
-                val fm = firstMod()
                 item(key = "fams") {
                     NewsSection("Sender-Familien", "Wähle eine Karte, um alle Sender der Gruppe zu sehen")
                     LazyRow(contentPadding = PaddingValues(horizontal = DS.PageX), horizontalArrangement = Arrangement.spacedBy(dpx(14))) {
-                        itemsIndexed(d.fams, key = { _, f -> "f" + f.family.key }) { i, f ->
-                            val r = famReq.getOrPut(f.family.key) { FocusRequester() }
-                            NewsFamilyCard(f, (if (i == 0) fm else Modifier).focusRequester(r)) { NewsFocus.returnTo = f.family.key; openFam = f.family.key }
+                        items(d.fams, key = { "f" + it.family.key }) { f ->
+                            NewsFamilyCard(f, Modifier.trackFocus(req("f" + f.family.key))) { NewsFocus.famRow = 0; setFam(f.family.key) }
                         }
                     }
                 }
             }
             if (d.other.isNotEmpty()) {
-                val fm = firstMod()
                 item(key = "other") {
                     NewsSection("Weitere Nachrichten", "Weitere Nachrichtensender")
                     LazyRow(contentPadding = PaddingValues(horizontal = DS.PageX), horizontalArrangement = Arrangement.spacedBy(dpx(12))) {
-                        itemsIndexed(d.other, key = { _, o -> "o" + o.ch.id }) { i, o -> NewsChannelCard(o.ch, o.member.label, dpx(200), if (i == 0) fm else Modifier.trackFocus()) { onPlay(o.ch, d.other.map { it.ch }) } }
+                        items(d.other, key = { "o" + it.ch.id }) { o -> NewsChannelCard(o.ch, o.member.label, dpx(200), Modifier.trackFocus(req("o" + o.ch.id))) { play("o" + o.ch.id, o.ch, d.other.map { it.ch }) } }
                     }
                 }
             }
@@ -207,7 +210,8 @@ fun NewsScreen(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
                     LazyRow(contentPadding = PaddingValues(horizontal = DS.PageX), horizontalArrangement = Arrangement.spacedBy(dpx(12))) {
                         items(stories, key = { "s" + it.net + it.title.hashCode() }) { s ->
                             val target = NewsLogic.channelFor(s.net, d.all)
-                            NewsStoryCard(s, target?.member?.label, NewsFeeds.ago(s.pubSec, nowSec), Modifier.trackFocus()) { target?.let { onPlay(it.ch, d.all.map { f -> f.ch }) } }
+                            val k = "s" + s.net + s.title.hashCode()
+                            NewsStoryCard(s, target?.member?.label, NewsFeeds.ago(s.pubSec, nowSec), Modifier.trackFocus(req(k))) { target?.let { play(k, it.ch, d.all.map { f -> f.ch }) } }
                         }
                     }
                 }
@@ -216,7 +220,7 @@ fun NewsScreen(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
                 item(key = "local") {
                     NewsSection("Lokale Nachrichten", Lang.tr("Aus deiner gespeicherten Stadt") + (d.city?.let { " · $it" } ?: ""), rawSub = true)
                     LazyRow(contentPadding = PaddingValues(horizontal = DS.PageX), horizontalArrangement = Arrangement.spacedBy(dpx(12))) {
-                        items(d.local, key = { "l" + it.second.id }) { (net, ch) -> NewsChannelCard(ch, null, dpx(250), Modifier.trackFocus(), badge = net.label) { onPlay(ch, d.local.map { it.second }) } }
+                        items(d.local, key = { "l" + it.second.id }) { (net, ch) -> NewsChannelCard(ch, null, dpx(250), Modifier.trackFocus(req("l" + ch.id)), badge = net.label) { play("l" + ch.id, ch, d.local.map { it.second }) } }
                     }
                 }
             }
@@ -225,7 +229,12 @@ fun NewsScreen(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     }
 }
 
-internal object NewsFocus { var returnTo: String? = null }
+/** Where focus goes back to on the News tab (kept in memory across the player). */
+internal object NewsFocus {
+    var played: String? = null
+    var openFam: String? = null
+    var famRow = 0
+}
 
 @Composable
 private fun NewsSection(title: String, sub: String, rawSub: Boolean = false) {
@@ -272,7 +281,7 @@ private fun NewsChannelCard(ch: Item, label: String?, w: androidx.compose.ui.uni
         verticalArrangement = Arrangement.spacedBy(dpx(6))
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dpx(10))) {
-            ChannelLogo(ch, badge ?: label ?: ch.title, dpx(40))
+            ChannelLogo(ch, badge ?: label ?: NewsLogic.split(ch.title).second.ifBlank { ch.title }, dpx(40))
             Column(Modifier.weight(1f)) {
                 Text(label ?: ch.title, raw = true, color = Color.White, fontSize = spx(15), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (nowE != null) Text(nowE.title, raw = true, color = Tok.TextLow, fontSize = spx(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -351,8 +360,9 @@ private fun NewsTicker(list: List<NewsFeeds.Story>, lowMem: Boolean) {
 
 /** Family page: the family's channels on the left (show on now + progress), details of the focused one on the right. */
 @Composable
-private fun NewsFamilyPage(fc: NewsLogic.FamilyCard, onBack: () -> Unit, onPlay: (Item) -> Unit) {
-    var sel by remember { mutableStateOf(0) }
+private fun NewsFamilyPage(fc: NewsLogic.FamilyCard, onBack: () -> Unit, onPlay: (Int, Item) -> Unit) {
+    val start = NewsFocus.famRow.coerceIn(0, (fc.channels.size - 1).coerceAtLeast(0))
+    var sel by remember { mutableStateOf(start) }
     val firstReq = remember { FocusRequester() }
     LaunchedEffect(fc.family.key) { delay(60); runCatching { firstReq.requestFocus() } }
     Column(Modifier.fillMaxSize().padding(horizontal = DS.PageX, vertical = dpx(16)).testTag("news-family")) {
@@ -370,8 +380,8 @@ private fun NewsFamilyPage(fc: NewsLogic.FamilyCard, onBack: () -> Unit, onPlay:
                     val epg by produceState(emptyList<EpgEntry>(), c.ch.id) { value = runCatching { Epg.now(c.ch) }.getOrDefault(emptyList()) }
                     val nowE = Epg.current(epg)
                     Row(
-                        newsCardMod((if (i == 0) Modifier.focusRequester(firstReq) else Modifier).fillMaxWidth(), f, shape)
-                            .onFocusChanged { f = it.isFocused; if (it.isFocused) sel = i }.clickable { onPlay(c.ch) }
+                        newsCardMod((if (i == start) Modifier.focusRequester(firstReq) else Modifier).fillMaxWidth(), f, shape)
+                            .onFocusChanged { f = it.isFocused; if (it.isFocused) sel = i }.clickable { onPlay(i, c.ch) }
                             .padding(dpx(12)).testTag("news-fam-row"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dpx(12))
                     ) {

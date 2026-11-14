@@ -62,7 +62,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(404); self.send_header("Content-Length","0"); self.end_headers()
     def live(self, p):
         # endless live stream: the test file in a loop at roughly its own bitrate (no Content-Length)
-        data = open(p, "rb").read(); rate = len(data) / 20.0
+        data = open(p, "rb").read(); rate = len(data) / float(os.environ.get("FAKE_XTREAM_LIVE_SEC", "20"))
         self.send_response(200); self.send_header("Content-Type", "video/mp2t"); self.send_header("Connection", "close"); self.end_headers()
         try:
             while True:
