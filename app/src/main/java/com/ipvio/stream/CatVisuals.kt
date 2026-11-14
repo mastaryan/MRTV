@@ -39,7 +39,7 @@ fun CountryFlag(c: LiveCats.Country, height: Dp = 16.dp) {
 
 /** Small outline icon per category topic (same line style as the sidebar and the sports icons). */
 @Composable
-fun CatTopicIcon(topic: String, tint: Color = Color.White, size: Dp = 17.dp) {
+fun CatTopicIcon(topic: String, tint: Color = Color.White, size: Dp = 17.dp, name: String? = null) {
     when (topic) {
         "music" -> { AppIcon(AIcon.Music, tint, size = size); return }
         "adult" -> { AppIcon(AIcon.Lock, Color(0xFFB8B8C2), size = size); return }
@@ -48,7 +48,8 @@ fun CatTopicIcon(topic: String, tint: Color = Color.White, size: Dp = 17.dp) {
         "twentyfour" -> { AppIcon(AIcon.History, tint, size = size); return }
         "entertainment" -> { AppIcon(AIcon.Sparkle, tint, size = size); return }
         "documentary", "nature" -> { AppIcon(AIcon.Globe, tint, size = size); return }
-        "sports", "league" -> { MenuIcon(10, tint, Modifier.size(size)); return }
+        // 2.0.8: the sport of the category (from its name); without a name the neutral sports icon, not the football
+        "sports", "league" -> { SportCatIcon(SportCatKind.of(name.orEmpty()), tint, size); return }
         "movies" -> { MenuIcon(1, tint, Modifier.size(size)); return }
     }
     Canvas(Modifier.size(size)) {

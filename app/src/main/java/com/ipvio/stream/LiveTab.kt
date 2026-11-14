@@ -479,7 +479,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                             lead = when {
                                 n in CatFavs.list -> null
                                 ci != null && ci.third != null -> { { CountryFlag(ci.third!!) } }
-                                ci != null -> { { CatTopicIcon(ci.first) } }
+                                ci != null -> { { CatTopicIcon(ci.first, name = "$n ${ci.second}") } }
                                 else -> null
                             },
                             indent = ci != null && ci.third == null && LiveCatsUi.inSection(sections, n)
