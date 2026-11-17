@@ -1024,16 +1024,9 @@ private fun CountryHideSection(ctx: Context) {
     SectionTitle("Countries in Live TV")
     Hint("Your login shows the countries your MR TV plan includes. Turn a country off to hide all of its channels on this device. Turn it back on any time.")
     if (countries.isEmpty()) { Hint("Noch keine Playlist geladen."); return }
-    // MR TV 2 (2.0.9): with a PIN set, the Adults switch asks for the PIN
-    var pinAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var pinErr by remember { mutableStateOf<String?>(null) }
-    pinAsk?.let { act -> AdultSwitchPin(ctx, pinErr, { pinErr = it }, { pinAsk = null; act() }, { pinAsk = null; pinErr = null }); return }
     for ((c, n) in countries) {
         val key = IgnoredGroups.countryKey(c.id)
-        ToggleRow(c.name, "$n channels", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on ->
-            val act = { IgnoredGroups.set(ctx, key, !on) }
-            if (Parental.adultSwitchNeedsPin(c.id)) pinAsk = act else act()
-        }
+        ToggleRow(c.name, "$n channels", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
     }
     if (ver < 0) Spacer(Modifier.height(0.dp))
 }
@@ -1090,13 +1083,6 @@ private fun HiddenChannelsSection(ctx: Context) {
  * MR TV 2 (2.0.7): one switch per country of the Movies or Series categories (see [VodCats]). Off = every category of
  * that country disappears everywhere (Movies, Series, home, search). Default: all on.
  */
-/** MR TV 2 (2.0.9): PIN entry before the Adults country switch changes (5 wrong tries = wait, see [PinGuard]). */
-@Composable
-private fun AdultSwitchPin(ctx: Context, err: String?, setErr: (String?) -> Unit, onOk: () -> Unit, onCancel: () -> Unit) {
-    PinPad("PIN eingeben", "Die Jugendschutz-Einstellungen sind mit einer PIN geschützt.", err,
-        { if (Parental.verify(ctx, it)) { setErr(null); onOk() } else setErr(Parental.pinError()) }, onCancel)
-}
-
 @Composable
 private fun VodCountryHideSection(ctx: Context, kind: Kind) {
     IgnoredGroups.init(ctx)
@@ -1109,16 +1095,9 @@ private fun VodCountryHideSection(ctx: Context, kind: Kind) {
     val noun = if (kind == Kind.MOVIE) "movies" else "series"
     SectionTitle(if (kind == Kind.MOVIE) "Countries in Movies" else "Countries in Series")
     Hint("Turn a country off to hide all of its $noun on this device. Turn it back on any time.", raw = true)
-    // MR TV 2 (2.0.9): with a PIN set, the Adults switch asks for the PIN
-    var pinAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var pinErr by remember { mutableStateOf<String?>(null) }
-    pinAsk?.let { act -> AdultSwitchPin(ctx, pinErr, { pinErr = it }, { pinAsk = null; act() }, { pinAsk = null; pinErr = null }); return }
     for ((c, n) in countries) {
         val key = IgnoredGroups.countryKey(kind, c.id)
-        ToggleRow(c.name, "$n $noun", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on ->
-            val act = { IgnoredGroups.set(ctx, key, !on) }
-            if (Parental.adultSwitchNeedsPin(c.id)) pinAsk = act else act()
-        }
+        ToggleRow(c.name, "$n $noun", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
     }
     if (ver < 0) Spacer(Modifier.height(0.dp))
 }

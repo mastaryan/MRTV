@@ -16,7 +16,8 @@ import java.io.OutputStream
 object PlaylistCacheIO {
     // MR TV 2 (2.0.9): 6 = same layout as 5, written by the parser that keeps live channels live ("|NA| USA MOVIES" …).
     // Older caches are still readable, but the app parses the saved whole list again once (see [PlaylistStore]).
-    const val VERSION = 6
+    // 7 (2.0.10): adult categories are kept whatever the language selection – a version 6 cache may miss them
+    const val VERSION = 7
     private const val MAX_STR = 1 shl 20      // 1 MB pro Text: mehr kann nur eine beschädigte Datei sein
     private const val MAX_COUNT = 2_000_000
 
@@ -157,9 +158,12 @@ object PlaylistCacheIO {
         val id = str() ?: ""
         val kind = Kind.entries.getOrNull(readInt()) ?: throw IOException("Zwischenspeicher beschädigt")
         var lang: String? = if (version >= 4) pool.of(str() ?: LangTagLogic.UNKNOWN) else null
+        // MR TV 2 (2.0.10): a hidden language is only dropped if the category is not adult content (adult categories always stay);
+        // only entries of a hidden language are read in full for that (a cache holds just the kept ones, see [write])
+        var langHidden = false
         if (lang != null) {
             counts[lang] = (counts[lang] ?: 0) + 1
-            if (lang in hidden) { skipItemRest(); return null }
+            langHidden = lang in hidden
         }
         // Older caches: titles still with "&amp;" or "|EN|" – clean up while reading (fast, mostly unchanged)
         val rawTitle = str() ?: ""
@@ -188,21 +192,12 @@ object PlaylistCacheIO {
         if (lang == null) {
             lang = pool.of(LangTagLogic.of(group, rawTitle, kind == Kind.LIVE))
             counts[lang] = (counts[lang] ?: 0) + 1
-            if (lang in hidden) return null
+            langHidden = lang in hidden
         }
+        if (langHidden && !AdultContent.isAdultGroup(kind, group)) return null
         return Item(
             id = id, kind = kind, title = title, year = if (y < 0) null else y, url = url, logo = logo,
             group = group, episodes = EpisodeTable.of(eps, pool), quality = quality, tvgId = tvg, lang = lang
         )
-    }
-
-    private fun DataInputStream.skipItemRest() {
-        skipStr(); readInt(); skipStr(); skipStr(); skipStr(); skipStr(); skipStr()   // Titel, Jahr, Adresse, Logo, Kategorie, Qualität, tvg-id
-        val n = count()
-        for (k in 0 until n) {
-            readInt(); readInt(); skipStr(); skipStr(); skipStr()
-            val vc = count()
-            for (j in 0 until vc) { skipStr(); skipStr(); skipStr(); skipStr() }
-        }
     }
 }

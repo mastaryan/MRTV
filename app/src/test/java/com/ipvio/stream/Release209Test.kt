@@ -143,39 +143,7 @@ class Release209Test {
         assertEquals(1, old.items.size)
     }
 
-    // ───── 3. adult titles never in search ─────
-
-    @Test fun adultTitles_neverInSearch_butStayInThePlaylist() {
-        val l = listOf(
-            Item("a1", Kind.LIVE, "Hot Channel", null, "http://h/live/u/p/1.ts", null, "FOR ADULTS"),
-            Item("a2", Kind.MOVIE, "Hot Movie (2020)", null, "http://h/movie/u/p/2.mp4", null, "VOD - ADULT +18"),
-            Item("a3", Kind.MOVIE, "XXX Night (2021)", null, "http://h/movie/u/p/3.mp4", null, "VOD - ACTION [EN]"),
-            Item("n1", Kind.MOVIE, "Hot Shots (1991)", null, "http://h/movie/u/p/4.mp4", null, "VOD - ACTION [EN]"),
-            Item("n2", Kind.LIVE, "USA - USA NETWORK HD", null, "http://h/live/u/p/5.ts", null, "|NA| USA GENERAL")
-        )
-        assertEquals(listOf("n1", "n2"), AdultContent.strip(l).map { it.id })
-        val idx = SearchCache.build(l)
-        assertSame("cached for the same list", idx, SearchCache.build(l))
-        val (m, _, live) = idx.find("hot")
-        assertEquals(listOf("n1"), m.map { it.id })
-        assertTrue(live.none { it.id == "a1" })
-        assertFalse(idx.byId.containsKey("a2"))
-        assertEquals(5, l.size)
-    }
-
-    // ───── 4. the Adults switch needs the PIN when one is set ─────
-
-    @Test fun adultsSwitch_needsPin_onlyWhenPinSet() {
-        Parental.init(ctx); Parental.clearPin(ctx)
-        assertFalse(Parental.adultSwitchNeedsPin("ADULT"))
-        Parental.setPin(ctx, "4321")
-        assertTrue(Parental.adultSwitchNeedsPin("ADULT"))
-        assertFalse(Parental.adultSwitchNeedsPin("US"))
-        assertFalse(Parental.verify(ctx, "0000"))
-        assertTrue(Parental.verify(ctx, "4321"))
-        Parental.clearPin(ctx)
-        assertFalse(Parental.adultSwitchNeedsPin("ADULT"))
-    }
+    // ───── 3./4. (2.0.10) search shows adult titles again and the Adults switch needs no PIN: see Release2010Test ─────
 
     // ───── 5. small fixes ─────
 

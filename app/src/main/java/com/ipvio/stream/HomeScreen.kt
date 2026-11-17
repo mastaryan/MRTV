@@ -234,13 +234,13 @@ fun HomeScreen(
     val cardW = AppSettings.cardW
     // derivedStateOf: the lists are rebuilt only when history / favorites / My list really change, not on every
     // recomposition; the same list object lets the rows below skip instead of recomposing all their cards
-    val hist by remember(byId) { derivedStateOf { History.ids.mapNotNull { if (it in adultIds) null else byId[it] } } }
+    val hist by remember(byId) { derivedStateOf { AdultContent.history(History.ids, byId, adultIds) } }   // 2.0.10: never adult titles
     val watchList by remember(byId) { derivedStateOf { Library.watch.mapNotNull { if (it in adultIds) null else byId[it] } } }
     val favLive by remember(byId) { derivedStateOf { Library.favs.mapNotNull { byId[it] }.filter { it.kind == Kind.LIVE } } }
     val favLiveC = remember(favLive, adultIds) { if (adultIds.isEmpty()) favLive else favLive.filter { it.id !in adultIds } }
     // Row lists that were built anew inside the rows on every recomposition
-    val newMovies = remember(moviesC) { moviesC.takeLast(40).reversed() }
-    val newSeries = remember(seriesC) { seriesC.takeLast(40).reversed() }
+    val newMovies = remember(moviesC) { AdultContent.recentlyAdded(moviesC) }
+    val newSeries = remember(seriesC) { AdultContent.recentlyAdded(seriesC) }
     val histTop = remember(hist) { hist.take(30) }
     val trendItems = data.trendItems
     val trendTop = remember(trendItems) { trendItems.take(10) }

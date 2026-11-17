@@ -255,9 +255,19 @@ private fun AppContent() {
     // Do not fall into the screensaver while downloading and parsing the playlist
     KeepScreenOn("playlist", PlaylistStore.loading)
     // Genre detection in the background; restarts cleanly with every new list (reload, language filter, parental control)
-    LaunchedEffect(all) { kotlinx.coroutines.delay(8_000); Classifier.restart(ctx, all) }   // after the first screen is up, and debounced while the list is still changing
+    LaunchedEffect(all) { kotlinx.coroutines.delay(8_000); Classifier.restart(ctx, all) }
+    // MR TV 2 (2.0.10): adult titles saved in watch history / Continue watching by older versions are removed
+    LaunchedEffect(all) {
+        val adult = withContext(Dispatchers.Default) { AdultContent.idsOf(PlaylistStore.unfilteredChannels()) }
+        History.dropAdult(ctx, adult); WatchStore.dropAdult(ctx, adult)
+    }   // after the first screen is up, and debounced while the list is still changing
+
+    // MR TV 2 (2.0.10): PIN-locked adult title waiting for the PIN (lock instead of hide, see [Parental.lockInsteadOfHide])
+    var adultAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var adultErr by remember { mutableStateOf<String?>(null) }
 
     fun start(item: Item, title: String, url: String, startMs: Long = 0L) {
+        if (Parental.adultLocked && AdultContent.isAdult(item)) { adultErr = null; adultAsk = { start(item, title, url, startMs) }; return }
         Renewal.playbackStarted = true   // MR TV 2: the renewal popup never shows over playback
         History.add(ctx, item.id)
         val sm = SE_RE.find(title)
@@ -436,6 +446,10 @@ private fun AppContent() {
             if (SportAlerts.focusBack > 0 && playing == null) { kotlinx.coroutines.delay(60); runCatching { ContentFocus.req.requestFocus() } }
         }
         when {
+            // MR TV 2 (2.0.10): the right PIN unlocks the adult titles for this session and plays the chosen one
+            adultAsk != null -> PinPad("PIN eingeben", "Inhalte für Erwachsene sind mit einer PIN geschützt.", adultErr,
+                { pin -> if (Parental.unlockSession(ctx, pin)) { val go = adultAsk; adultAsk = null; adultErr = null; go?.invoke() } else adultErr = Parental.pinError() },
+                { adultAsk = null; adultErr = null })
             p != null -> {
                 val zap = if (p.live || p.archive != null) {
                     val ctxList = ZapContext.list

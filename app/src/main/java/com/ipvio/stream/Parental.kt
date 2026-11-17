@@ -27,6 +27,7 @@ object Parental {
         hideAdult = p.getBoolean("parental_hide", false)
         pinSet = !p.getString("parental_hash", null).isNullOrEmpty()
         unlocked = false
+        sessionUnlocked = false
         version++
     }
 
@@ -77,33 +78,96 @@ object Parental {
         val salt = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         prefs(c).edit().putString("parental_salt", salt).putString("parental_hash", ParentalLogic.hash(pin, salt)).apply()
         pinSet = true
+        version++   // 2.0.10: with a PIN, Hide locks adult titles instead of removing them
     }
 
     fun clearPin(c: Context) {
         prefs(c).edit().remove("parental_salt").remove("parental_hash").apply()
         pinSet = false
+        sessionUnlocked = false
+        version++
     }
 
-    /** MR TV 2 (2.0.9): the Adults country switch (Live TV, Movies, Series) needs the PIN when one is set. */
-    fun adultSwitchNeedsPin(countryId: String): Boolean = pinSet && (countryId == LiveCats.ADULT || countryId == VodCats.ADULT)
+    /**
+     * MR TV 2 (2.0.10): lock instead of hide. With Hide adult content on AND a PIN set, adult titles are not removed from
+     * the list: they stay in their own Adults category (Live TV, Movies, Series), locked. Playing one asks for the PIN;
+     * the right PIN unlocks them until the app is closed (or the profile changes). Without a PIN, Hide removes them as before.
+     */
+    val lockInsteadOfHide: Boolean get() = hideAdult && pinSet
+    /** This app session only (never saved). */
+    var sessionUnlocked by mutableStateOf(false)
+        private set
+    /** Adult titles are in the list but need the PIN before they play. */
+    val adultLocked: Boolean get() = lockInsteadOfHide && !sessionUnlocked
+
+    /** The PIN from the Adults category: right = adult titles open and play for this session. */
+    fun unlockSession(c: Context, pin: String): Boolean {
+        if (!verify(c, pin)) return false
+        sessionUnlocked = true
+        version++
+        return true
+    }
 
     fun filter(list: List<Item>): List<Item> = list.filterNot { ParentalLogic.isAdult(it.group, it.title) }
 }
 
 /**
  * MR TV 2 (2.0.9): is a title adult content? Its category is the Adults category (Live TV table or movie/series table)
- * or its category or title has an adult keyword. Used to keep adult titles out of every home row, "Recently added" and
- * search – whatever the profile, PIN or switch. They stay only in, and always in, the Adults category.
+ * or its category or title has an adult keyword.
+ * 2.0.10: used to keep adult titles out of the home rows ("Recently added" …) and out of watch history / Continue watching,
+ * whatever the profile or PIN. Search shows them again (as before 2.0.9) unless they are PIN-locked. They always stay
+ * in their Adults category.
  */
 object AdultContent {
-    fun isAdult(i: Item): Boolean = adultGroup(i) || ParentalLogic.isAdult(i.group, i.title)
+    fun isAdult(i: Item): Boolean = adultGroup(i.kind, i.group) || ParentalLogic.isAdult(i.group, i.title)
 
-    private fun adultGroup(i: Item): Boolean =
-        if (i.kind == Kind.LIVE) LiveCats.current() != null && LiveCats.info(i.group).country == LiveCats.ADULT
-        else VodCats.info(i.group).country == VodCats.ADULT
+    private fun adultGroup(kind: Kind, group: String): Boolean =
+        if (kind == Kind.LIVE) LiveCats.current() != null && LiveCats.info(group).country == LiveCats.ADULT
+        else VodCats.info(group).country == VodCats.ADULT
+
+    /**
+     * MR TV 2 (2.0.10): is the whole category adult content (Adults category of the tables, or an adult keyword in its name,
+     * e.g. "FOR ADULTS", "VOD - ADULT +18")? The language filter never drops these categories, so the adult titles are
+     * always loaded (their "XX" tag is no language anyone picks).
+     */
+    fun isAdultGroup(kind: Kind, group: String): Boolean = adultGroup(kind, group) || ParentalLogic.isAdult(group, "")
 
     fun strip(l: List<Item>): List<Item> {
         if (l.none { isAdult(it) }) return l
         return l.filterNot { isAdult(it) }
     }
+
+    // the same list object back for the same input (search keeps its index; no regex over the list on every screen)
+    private var stripFor: List<Item>? = null
+    private var stripVer = -1
+    private var stripped: List<Item> = emptyList()
+    @Synchronized fun stripCached(l: List<Item>): List<Item> {
+        if (stripFor !== l || stripVer != LiveCats.version) { stripped = strip(l); stripFor = l; stripVer = LiveCats.version }
+        return stripped
+    }
+
+    /** MR TV 2 (2.0.10): "Recently added" row = the newest [n] titles of [l], never adult titles (the row itself always stays). */
+    fun recentlyAdded(l: List<Item>, n: Int = 40): List<Item> = strip(l).takeLast(n).reversed()
+
+    /** MR TV 2 (2.0.10): watch history ("Recently watched") from the saved ids, never adult titles. */
+    fun history(ids: List<String>, byId: Map<String, Item>, adult: Set<String> = emptySet()): List<Item> =
+        ids.mapNotNull { if (it in adult) null else byId[it] }.filterNot { isAdult(it) }
+
+    /** [l] without adult titles while they are PIN-locked ([Parental.adultLocked]), otherwise [l] itself. */
+    fun unlessLocked(l: List<Item>): List<Item> = if (Parental.adultLocked) stripCached(l) else l
+
+    // ids of the adult titles of the loaded list (for history, which only stores ids)
+    private var idsFor: List<Item>? = null
+    private var idsVer = -1
+    private var ids: Set<String> = emptySet()
+    @Synchronized fun idsOf(l: List<Item>): Set<String> {
+        if (idsFor !== l || idsVer != LiveCats.version) {
+            val s = HashSet<String>(); for (i in l) if (isAdult(i)) s.add(i.id)
+            ids = s; idsFor = l; idsVer = LiveCats.version
+        }
+        return ids
+    }
+
+    /** Is the title with this id adult content (looked up in everything loaded, also what Hide removes)? */
+    fun isAdultId(id: String): Boolean = id in idsOf(PlaylistStore.unfilteredChannels())
 }

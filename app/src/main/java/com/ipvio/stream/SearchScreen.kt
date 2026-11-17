@@ -46,15 +46,12 @@ private const val S_SORT_PLAYLIST = 8
 
 /** Index of the current list – is kept when leaving and coming back. */
 internal object SearchCache {
-    // MR TV 2 (2.0.9): the index and the suggestions never contain adult titles (whatever the profile or PIN);
-    // [key] = the playlist list the index was built from (the index itself holds the list without adult titles)
     private var idx: SearchIndex? = null
-    private var key: List<Item>? = null
-    @Synchronized fun get(all: List<Item>): SearchIndex? = idx?.takeIf { key === all }
-    @Synchronized fun build(all: List<Item>): SearchIndex = get(all) ?: SearchIndex(AdultContent.strip(all)).also { idx = it; key = all }
+    @Synchronized fun get(all: List<Item>): SearchIndex? = idx?.takeIf { it.all === all }
+    @Synchronized fun build(all: List<Item>): SearchIndex = get(all) ?: SearchIndex(all).also { idx = it }
 
     private var sug: Pair<List<Item>, WordSuggest>? = null
-    @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(AdultContent.strip(all)).also { sug = all to it }
+    @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(all).also { sug = all to it }
 }
 
 /** Search (tab 4): "Recently watched" separated into movies, series and Live TV. */
@@ -66,13 +63,15 @@ fun SearchScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val all = PlaylistStore.channels
+    // MR TV 2 (2.0.10): search shows what the lists show (as before 2.0.9); only while adult titles are PIN-locked
+    // (Hide adult content on + PIN set, not unlocked yet) they are left out of search – they stay in their Adults category
+    val all = AdultContent.unlessLocked(PlaylistStore.channels)
     // Build the index in the background; searches also run in the background and only after a short typing pause
     val index by produceState(SearchCache.get(all), all) { value = withContext(Dispatchers.Default) { SearchCache.build(all) } }
     val byId = index?.byId.orEmpty()
     val suggestIdx by produceState<WordSuggest?>(null, all) { value = withContext(Dispatchers.Default) { SearchCache.suggest(all) } }
     val firstSugg = remember { FocusRequester() }
-    val hist = History.ids.mapNotNull { byId[it] }
+    val hist = AdultContent.history(History.ids, byId)   // 2.0.10: never adult titles in history
     // Smaller cards than elsewhere so more hits are visible next to the keyboard
     val cardW = (AppSettings.cardW * 0.8f).toInt().coerceAtLeast(110)
     val firstRes = remember { FocusRequester() }

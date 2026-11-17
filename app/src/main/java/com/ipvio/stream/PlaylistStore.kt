@@ -73,8 +73,10 @@ object PlaylistStore {
     private fun filterVer(): Long = Parental.version * 10_000L + (if (DeadLinks.hide) DeadLinks.version else 0) + IgnoredGroups.version * 1_000_000L +
         (if (IgnoredGroups.isEmpty) 0L else LiveCats.version.toLong() shl 40)
 
-    private fun shownOf(l: List<Item>): List<Item> {
-        var r = if (Parental.hideAdult) Parental.filter(l) else l
+    internal fun shownOf(l: List<Item>): List<Item> {
+        // MR TV 2 (2.0.10): with a PIN set, Hide locks adult titles instead of removing them (see [Parental.lockInsteadOfHide]):
+        // they stay in their Adults category and ask for the PIN before playing
+        var r = if (Parental.hideAdult && !Parental.pinSet) Parental.filter(l) else l
         if (DeadLinks.hide) r = DeadLinks.filter(r)
         if (!IgnoredGroups.isEmpty) r = IgnoredGroups.filter(r)
         return r

@@ -92,7 +92,8 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // they stay (dimmed) in their own category, where long OK offers "Unhide"
     HiddenChannels.init(ctx)
     val hidVer = HiddenChannels.version
-    val liveVis = remember(live, hidVer) { HiddenChannels.visible(live) }
+    // MR TV 2 (2.0.10): PIN-locked adult channels are only in their Adults category, not in "All channels"
+    val liveVis = remember(live, hidVer, Parental.adultLocked) { HiddenChannels.visible(live).let { if (Parental.adultLocked) AdultContent.strip(it) else it } }
     val groups = remember(groupsAll, srcK) {
         if (srcK < 0) groupsAll else LinkedHashMap<String, List<Item>>().also { m ->
             for ((g, l) in groupsAll) { val f = l.filter { it.src == srcK }; if (f.isNotEmpty()) m[g] = f }
@@ -900,7 +901,7 @@ fun ReminderCard(r: Reminder, modifier: Modifier, onClose: () -> Unit, onSwitch:
 @Composable
 private fun LiveHome(live: List<Item>, genres: Map<String, List<Item>>, favs: List<Item>, firstReq: FocusRequester, onOpen: (Item, List<Item>) -> Unit) {
     val byId = remember(live) { live.associateBy { it.id } }
-    val recent = remember(live, History.ids.size) { History.ids.mapNotNull { byId[it] }.take(24) }
+    val recent = remember(live, History.ids.size) { AdultContent.history(History.ids, byId).take(24) }   // 2.0.10: no adult titles
     val rows = ArrayList<Pair<String, List<Item>>>()
     if (recent.isNotEmpty()) rows.add("Zuletzt gesehen" to recent)
     if (favs.isNotEmpty()) rows.add("Favoriten" to favs.take(40))

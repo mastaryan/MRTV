@@ -395,9 +395,17 @@ object History {
     }
 
     fun add(c: Context, id: String) {
+        if (AdultContent.isAdultId(id)) return   // MR TV 2 (2.0.10): adult titles are never in watch history
         ids.remove(id)
         ids.add(0, id)
         while (ids.size > 80) ids.removeAt(ids.lastIndex)
+        prefs(c).edit().putString("ids", ids.joinToString("\n")).apply()
+    }
+
+    /** MR TV 2 (2.0.10): removes adult titles saved before (older versions recorded them). */
+    fun dropAdult(c: Context, adult: Set<String>) {
+        if (adult.isEmpty() || ids.none { it in adult }) return
+        ids.removeAll { it in adult }
         prefs(c).edit().putString("ids", ids.joinToString("\n")).apply()
     }
 
@@ -462,6 +470,7 @@ object WatchStore {
      * Under 30 seconds nothing changes – a short peek does not delete an old resume point.
      */
     fun save(c: Context, e: Entry, next: Entry? = null) {
+        if (AdultContent.isAdultId(e.itemId)) return   // MR TV 2 (2.0.10): adult titles are never in Continue watching
         val fin = ResumeLogic.finished(e.pos, e.dur)
         val old = entries.firstOrNull { it.itemId == e.itemId }
         val what = e.title.take(40) + " #" + e.itemId.takeLast(4) + " " + (e.pos / 1000) + "s/" + (e.dur / 1000) + "s"
@@ -476,6 +485,11 @@ object WatchStore {
         else if (next != null) entries.add(0, next.copy(pos = 0L, dur = 0L, next = true))
         while (entries.size > 30) entries.removeAt(entries.lastIndex)
         persist(c)
+    }
+
+    /** MR TV 2 (2.0.10): removes adult titles saved before (older versions recorded them). */
+    fun dropAdult(c: Context, adult: Set<String>) {
+        if (adult.isNotEmpty() && entries.removeAll { it.itemId in adult }) persist(c)
     }
 
     /** Remove from "Continue watching" (menu key on the card). */

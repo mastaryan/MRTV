@@ -175,6 +175,9 @@ object M3uParser {
             if (g.isNotEmpty()) return g
             return pool.of(LangTagLogic.of("", name, live))
         }
+        private val adultByGroup = HashMap<String, Boolean>()
+        /** Adult category? Checked once per kind and category, not once per entry. */
+        fun adult(kind: Kind, group: String): Boolean = adultByGroup.getOrPut(kind.name + "|" + group) { AdultContent.isAdultGroup(kind, group) }
         /** Does the category name look like films ("VOD", "Kino" …)? Checked once per category, not once per entry. */
         fun vod(group: String): Boolean = vodByGroup.getOrPut(group) { VOD_GROUP.containsMatchIn(group) }
     }
@@ -449,7 +452,8 @@ object M3uParser {
 
         entries(lines, check, onHeader = { header = it; headCu = CatchupLogic.fromInfo(it, "") }) { e ->
             val kd = classify(e, st, langOf) ?: return@entries
-            if (kd.lang in hidden) return@entries
+            // MR TV 2 (2.0.10): adult categories are never dropped by the language filter (see [AdultContent.isAdultGroup])
+            if (kd.lang in hidden && !langOf.adult(kd.kind, e.group)) return@entries
             val group = pool.of(e.group)
             val q = quality(e.name, e.group)
             when (kd.kind) {

@@ -397,6 +397,11 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     }
 
     fun switchTo(it: Item, src: List<Item>) {
+        // MR TV 2 (2.0.10): a PIN-locked adult channel opens only from its Adults category (PIN first), not by zapping
+        if (Parental.adultLocked && AdultContent.isAdult(it)) {
+            android.widget.Toast.makeText(ctx, Lang.tr("Inhalte für Erwachsene sind mit einer PIN geschützt."), android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if ((cur.live || cur.archive != null) && cur.itemId != it.id) lastChId = cur.itemId
         History.add(ctx, it.id)
         cur = PlayReq(it.title, it.url, it.id, true, 0L)
