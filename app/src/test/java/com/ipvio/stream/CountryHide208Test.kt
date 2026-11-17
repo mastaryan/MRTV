@@ -39,7 +39,7 @@ class CountryHide208Test {
     /** The real panel export when it is there (names and categories only), else a small made-up list. */
     private fun liveItems(): List<Item> {
         val f = File(data, "livestreams.json"); val c = File(data, "livecats.json")
-        if (!f.exists() || !c.exists()) return listOf("|NA| USA NEWS", "|NA| USA SPORTS", "4K UHD", "FORMULA 1 + MOTO GP", "WORLD CRICKET", "|AM| MEXICO")
+        if (!f.exists() || !c.exists()) return listOf("|NA| USA NEWS", "|NA| USA SPORTS", "4K UHD", "FORMULA 1 + MOTO GP", "WORLD CRICKET", "|AM| MEXICO", "SOMETHING UNKNOWN")
             .flatMapIndexed { g, n -> (1..4).map { ch("i$g-$it", "Channel $g-$it", n) } }
         val ca = JSONArray(c.readText())
         val cat = (0 until ca.length()).map { ca.getJSONObject(it) }.associate { it.getString("category_id") to it.getString("category_name").trim() }

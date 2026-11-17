@@ -143,7 +143,7 @@ class LocalsFlowTest {
         rule.waitForIdle()
         assertTrue(opened!!.title.contains("FOX 32"))
         // Back: market → Illinois' markets → states → categories
-        back(); row("‹ Illinois").assertExists(); rule.onNodeWithText("Choose your market").assertExists()
+        back(); row("Illinois").assertExists(); rule.onNodeWithText("Choose your market").assertExists()
         back(); rule.onNodeWithText("Choose your market").assertDoesNotExist(); scrollTo("locals-picker", "Illinois").assertExists()
         back(); rule.onNodeWithTag("locals-picker").assertDoesNotExist(); rule.onNodeWithTag("live-cats").assertExists()
         // kept per playlist: after a restart "My Locals" opens Chicago directly
@@ -220,7 +220,7 @@ class LocalsFlowTest {
         rule.onNode(isFocused()).assertTextContains("Kentucky")
         rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle(); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
-        row("‹ Kentucky").assertIsFocused()                         // new level: focus on its first row
+        row("Kentucky").assertIsFocused()                         // new level: focus on its first row
         shot("tv-1-kentucky")
         scrollTo("locals-picker", "Lexington").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
@@ -230,7 +230,7 @@ class LocalsFlowTest {
         rule.waitUntil(5_000) { chan(title("WTVQ")).fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.Focused) { null } == true }                       // the market's first channel (ABC first) has the remote focus
         shot("tv-2-lexington")
         back(); rule.mainClock.advanceTimeBy(300); rule.waitForIdle()
-        row("‹ Kentucky").assertIsFocused()                         // Back: up to the state's markets, focus stays in the list
+        row("Kentucky").assertIsFocused()                         // Back: up to the state's markets, focus stays in the list
         back(); rule.waitForIdle()
         rule.onNodeWithText("Choose your market").assertDoesNotExist()
         assertEquals(541, LocalsStore.myMarket)

@@ -1,6 +1,6 @@
 {
- "version": 1,
- "updated": "2026-11-10",
+ "version": 2,
+ "updated": "2026-11-17",
  "note": "MR TV 2 Live TV categories: country, clean English label, icon topic and order per provider category. Unknown categories are parsed from their |XX| tag. Upload to https://watchmrtv.com/mrtv2-categories.json.",
  "countries": [
   {
@@ -1139,16 +1139,16 @@
    "o": 111
   },
   "4K UHD": {
-   "c": "WORLD",
+   "c": "US",
    "n": "4K UHD",
    "t": "uhd",
-   "o": 10
+   "o": 112
   },
   "4K UHD RELAX": {
-   "c": "WORLD",
+   "c": "US",
    "n": "4K Relax",
    "t": "uhd",
-   "o": 11
+   "o": 113
   },
   "|AU| AUSTRALIA": {
    "c": "AU",
@@ -1341,10 +1341,10 @@
    "t": "sports"
   },
   "FORMULA 1 + MOTO GP": {
-   "c": "WORLD",
+   "c": "US",
    "n": "Formula 1 & MotoGP",
    "t": "sports",
-   "o": 20
+   "o": 63
   },
   "|EU| LATVIA": {
    "c": "LV",
@@ -1886,10 +1886,10 @@
    "t": "general"
   },
   "WORLD CRICKET": {
-   "c": "WORLD",
+   "c": "US",
    "n": "Cricket",
    "t": "sports",
-   "o": 21
+   "o": 64
   },
   "|AS| INDIA - EU": {
    "c": "IN",

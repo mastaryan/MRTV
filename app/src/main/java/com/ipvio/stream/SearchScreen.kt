@@ -46,12 +46,15 @@ private const val S_SORT_PLAYLIST = 8
 
 /** Index of the current list – is kept when leaving and coming back. */
 internal object SearchCache {
+    // MR TV 2 (2.0.9): the index and the suggestions never contain adult titles (whatever the profile or PIN);
+    // [key] = the playlist list the index was built from (the index itself holds the list without adult titles)
     private var idx: SearchIndex? = null
-    @Synchronized fun get(all: List<Item>): SearchIndex? = idx?.takeIf { it.all === all }
-    @Synchronized fun build(all: List<Item>): SearchIndex = get(all) ?: SearchIndex(all).also { idx = it }
+    private var key: List<Item>? = null
+    @Synchronized fun get(all: List<Item>): SearchIndex? = idx?.takeIf { key === all }
+    @Synchronized fun build(all: List<Item>): SearchIndex = get(all) ?: SearchIndex(AdultContent.strip(all)).also { idx = it; key = all }
 
     private var sug: Pair<List<Item>, WordSuggest>? = null
-    @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(all).also { sug = all to it }
+    @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(AdultContent.strip(all)).also { sug = all to it }
 }
 
 /** Search (tab 4): "Recently watched" separated into movies, series and Live TV. */

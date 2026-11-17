@@ -204,6 +204,18 @@ object M3uParser {
         }
         return false
     }
+    /**
+     * MR TV 2 (2.0.9): address of a live stream – never a movie or an episode, whatever its category is called.
+     * Xtream live ("/live/user/pass/1.ts"), HLS/TS streams (".m3u8", ".ts") and the bare Xtream form "…/user/pass/123".
+     * Movie and episode addresses ("/movie/", "/series/", .mp4/.mkv/.avi) are never live.
+     */
+    internal fun isLiveUrl(url: String): Boolean {
+        if (url.contains("/movie/") || url.contains("/series/") || isVideoFile(url)) return false
+        if (url.contains("/live/")) return true
+        val path = url.substringBefore('?').substringBefore('#')
+        return path.endsWith(".ts", ignoreCase = true) || path.endsWith(".m3u8", ignoreCase = true) || XTREAM_BARE.containsMatchIn(path)
+    }
+    private val XTREAM_BARE = Regex("""^[a-z]+://[^/]+/[^/]+/[^/]+/\d+$""", RegexOption.IGNORE_CASE)
     private val Q4K = Regex("""\b(4K|UHD|2160p?)\b""", RegexOption.IGNORE_CASE)
     private val QFHD = Regex("""\b(FHD|1080[pi]?)\b""", RegexOption.IGNORE_CASE)
     private val QHD = Regex("""\b(HD|720p?)\b""", RegexOption.IGNORE_CASE)
@@ -354,9 +366,13 @@ object M3uParser {
     /** Kind and language of an entry; counts it in [st]. null = separator, skipped. */
     private fun classify(e: Entry, st: Stats, langOf: LangOf): Kinded? {
         if (isSeparator(e.name)) return null
-        val m = if (mayBeEpisode(e.name)) SE.find(e.name) else null
         val isSeriesUrl = e.url.contains("/series/")
-        val isMovie = e.url.contains("/movie/") || isVideoFile(e.url) || langOf.vod(e.group)
+        // MR TV 2 (2.0.9 fix): a live address (Xtream /live/…, .ts/.m3u8 stream, bare Xtream channel id) stays a live
+        // channel. The category-name guess ("MOVIES", "CINEMA" …) used to turn whole live categories such as
+        // "|NA| USA MOVIES" (HBO, Showtime, Starz …) into movies, so they vanished from Live TV.
+        val live = !isSeriesUrl && isLiveUrl(e.url)
+        val m = if (!live && mayBeEpisode(e.name)) SE.find(e.name) else null
+        val isMovie = !live && (e.url.contains("/movie/") || isVideoFile(e.url) || langOf.vod(e.group))
         val kind = if (m != null || isSeriesUrl) Kind.SERIES else if (isMovie) Kind.MOVIE else Kind.LIVE
         val lang = langOf.of(e.group, e.name, kind == Kind.LIVE)
         val countKey = if (kind == Kind.SERIES) (m?.groupValues?.get(1) ?: e.name).trim().lowercase() else null

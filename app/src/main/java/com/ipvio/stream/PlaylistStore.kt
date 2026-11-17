@@ -873,7 +873,8 @@ object PlaylistStore {
         val hidden = LangFilter.hidden
         if (!network) {
             val head = readHeader(c, u)
-            if (head != null && (head.hidden == null || head.hidden == hidden)) {
+            // MR TV 2 (2.0.9): a cache from an older parser is parsed again from the saved whole list
+            if (head != null && (!head.stale || !gzFile(c, u).exists()) && (head.hidden == null || head.hidden == hidden)) {
                 readCache(c, u, hidden)?.let { if (it.items.isNotEmpty()) return Extra(it.items, it.epg, it.order) }
             }
             val gz = gzFile(c, u)
@@ -933,7 +934,8 @@ object PlaylistStore {
         if (head != null) {
             // Old version (whole list without language counts) with a very large file and no language selection: do not load everything into memory
             val legacyTooBig = head.hidden == null && hidden.isEmpty() && cacheFile(c, u).length() > budget()
-            if (!legacyTooBig && (head.hidden == null || head.hidden == hidden)) {
+            // MR TV 2 (2.0.9): a cache from an older parser (live channels filed as movies) is parsed again from the whole list
+            if (!legacyTooBig && (!head.stale || !gzFile(c, u).exists()) && (head.hidden == null || head.hidden == hidden)) {
                 val cached = readCache(c, u, hidden)
                 if (cached != null && cached.counts.isNotEmpty()) {
                     show(c, u, cached.items, cached.epg, cached.order, cached.counts, cached.bytes, hidden)

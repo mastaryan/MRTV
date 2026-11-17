@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+// 2.0.9: Robolectric, so org.json (Trakt import) is the real one and not an empty stub
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35], application = android.app.Application::class)
 class Round25Test {
     @Test fun regionPrefixBeforeLanguageTagIsGerman() {
         assertEquals("de", LangTagLogic.detect("EU | DE | Filme und Serie"))

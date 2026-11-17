@@ -14,7 +14,9 @@ import java.io.OutputStream
  * Version 4 (whole list, language at the front of each entry) and 3 (without language) are still read.
  */
 object PlaylistCacheIO {
-    const val VERSION = 5
+    // MR TV 2 (2.0.9): 6 = same layout as 5, written by the parser that keeps live channels live ("|NA| USA MOVIES" …).
+    // Older caches are still readable, but the app parses the saved whole list again once (see [PlaylistStore]).
+    const val VERSION = 6
     private const val MAX_STR = 1 shl 20      // 1 MB pro Text: mehr kann nur eine beschädigte Datei sein
     private const val MAX_COUNT = 2_000_000
 
@@ -24,11 +26,15 @@ object PlaylistCacheIO {
      */
     class Cached(
         val items: List<Item>, val epg: List<String>, val order: Map<String, Int>, val counts: Map<String, Int>,
-        val bytes: Map<String, Long> = emptyMap(), val hidden: Set<String>? = null
-    )
+        val bytes: Map<String, Long> = emptyMap(), val hidden: Set<String>? = null,
+        /** Format version of the file (older than [VERSION] = written by an older parser). */
+        val version: Int = VERSION
+    ) {
+        val stale: Boolean get() = version < VERSION
+    }
 
     /**
-     * Writes version 5. [list] = the shown entries; [counts]/[bytes] describe the whole list.
+     * Writes version 6 (layout of version 5). [list] = the shown entries; [counts]/[bytes] describe the whole list.
      * Without [counts] it is counted from [list] (then [list] contains everything, [hidden] is empty).
      */
     fun write(
@@ -57,7 +63,7 @@ object PlaylistCacheIO {
 
     private fun DataInputStream.head(url: String): Head? {
         val version = readInt()
-        if (version !in 3..5) return null
+        if (version !in 3..VERSION) return null
         if (str() != url.trim()) return null
         val ne = count()
         val epg = ArrayList<String>(ne)
@@ -82,7 +88,7 @@ object PlaylistCacheIO {
      */
     fun readHeader(input: InputStream, url: String): Cached? {
         val h = DataInputStream(input).head(url) ?: return null
-        return Cached(emptyList(), h.epg, h.order, h.counts ?: emptyMap(), h.bytes, h.hidden)
+        return Cached(emptyList(), h.epg, h.order, h.counts ?: emptyMap(), h.bytes, h.hidden, h.version)
     }
 
     /**
@@ -101,7 +107,7 @@ object PlaylistCacheIO {
             if (check != null && k % 2000 == 1999) check()
         }
         items.trimToSize()
-        return Cached(items, h.epg, h.order, h.counts ?: counts, h.bytes, h.hidden)
+        return Cached(items, h.epg, h.order, h.counts ?: counts, h.bytes, h.hidden, h.version)
     }
 
     private fun DataInputStream.count(): Int {

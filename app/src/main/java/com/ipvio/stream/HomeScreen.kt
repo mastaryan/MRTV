@@ -109,7 +109,11 @@ private class HomeData(
     val topM: List<Item>, val topS: List<Item>, val byId: Map<String, Item>, val trendItems: List<Item>,
     val genresOk: Boolean,
     /** MR TV 2 (2.0.7): movieG/seriesG are the provider categories, by country with clean names ([VodCats]). */
-    val vodClean: Boolean = false
+    val vodClean: Boolean = false,
+    // MR TV 2 (2.0.9): the same lists without adult titles, for every home row (Recently added, top rated, big picture,
+    // Live TV row …). Adult titles stay only in their Adults category (Live TV list, Categories).
+    val moviesC: List<Item> = movies, val seriesC: List<Item> = series, val liveC: List<Item> = live,
+    val adultIds: Set<String> = emptySet()
 )
 
 private fun buildHome(all: List<Item>, ipvioWanted: Boolean, trend: Set<String>): HomeData {
@@ -121,12 +125,19 @@ private fun buildHome(all: List<Item>, ipvioWanted: Boolean, trend: Set<String>)
     val ipvio = ipvioWanted && genresOk
     val movieP = providerGroups(movies)
     val seriesP = providerGroups(series)
+    // MR TV 2 (2.0.9): adult titles never show in home rows, whatever the profile or PIN (they stay in the Adults category)
+    val adultIds = HashSet<String>()
+    for (i in all) if (AdultContent.isAdult(i)) adultIds.add(i.id)
+    fun clean(l: List<Item>) = if (adultIds.isEmpty()) l else l.filter { it.id !in adultIds }
+    fun cleanG(g: Map<String, List<Item>>) = if (adultIds.isEmpty()) g else g.filterValues { l -> l.none { it.id in adultIds } }
+    val moviesC = clean(movies); val seriesC = clean(series)
     // MR TV 2: no outside trending list (that service was removed), so this row stays empty
     val trendItems = emptyList<Item>()
     return HomeData(
         live, movies, series, providerGroups(live), movieP, seriesP,
-        if (ipvio) ipvioGroups(movies) else VodCats.ordered(movieP), if (ipvio) ipvioGroups(series) else VodCats.ordered(seriesP),
-        topRated(movies), topRated(series), all.associateBy { it.id }, trendItems, genresOk, vodClean = !ipvio
+        if (ipvio) ipvioGroups(moviesC) else cleanG(VodCats.ordered(movieP)), if (ipvio) ipvioGroups(seriesC) else cleanG(VodCats.ordered(seriesP)),
+        topRated(moviesC), topRated(seriesC), all.associateBy { it.id }, trendItems, genresOk, vodClean = !ipvio,
+        moviesC = moviesC, seriesC = seriesC, liveC = clean(live), adultIds = adultIds
     )
 }
 
@@ -205,6 +216,11 @@ fun HomeScreen(
     val live = data.live
     val movies = data.movies
     val series = data.series
+    // MR TV 2 (2.0.9): rows and "Recently added" use the lists without adult titles
+    val moviesC = data.moviesC
+    val seriesC = data.seriesC
+    val liveC = data.liveC
+    val adultIds = data.adultIds
     val movieP = data.movieP
     val seriesP = data.seriesP
     val liveP = data.liveP
@@ -218,12 +234,13 @@ fun HomeScreen(
     val cardW = AppSettings.cardW
     // derivedStateOf: the lists are rebuilt only when history / favorites / My list really change, not on every
     // recomposition; the same list object lets the rows below skip instead of recomposing all their cards
-    val hist by remember(byId) { derivedStateOf { History.ids.mapNotNull { byId[it] } } }
-    val watchList by remember(byId) { derivedStateOf { Library.watch.mapNotNull { byId[it] } } }
+    val hist by remember(byId) { derivedStateOf { History.ids.mapNotNull { if (it in adultIds) null else byId[it] } } }
+    val watchList by remember(byId) { derivedStateOf { Library.watch.mapNotNull { if (it in adultIds) null else byId[it] } } }
     val favLive by remember(byId) { derivedStateOf { Library.favs.mapNotNull { byId[it] }.filter { it.kind == Kind.LIVE } } }
+    val favLiveC = remember(favLive, adultIds) { if (adultIds.isEmpty()) favLive else favLive.filter { it.id !in adultIds } }
     // Row lists that were built anew inside the rows on every recomposition
-    val newMovies = remember(movies) { movies.takeLast(40).reversed() }
-    val newSeries = remember(series) { series.takeLast(40).reversed() }
+    val newMovies = remember(moviesC) { moviesC.takeLast(40).reversed() }
+    val newSeries = remember(seriesC) { seriesC.takeLast(40).reversed() }
     val histTop = remember(hist) { hist.take(30) }
     val trendItems = data.trendItems
     val trendTop = remember(trendItems) { trendItems.take(10) }
@@ -247,7 +264,7 @@ fun HomeScreen(
         val c = CreditsRepo.credits(ctx, m) ?: return@produceState
         val seen = History.ids.toSet()
         val l = withContext(Dispatchers.Default) {
-            LibMatch.matches(PlaylistStore.channels, c.similar, 40).filter { it.id != src.id && it.id !in seen && it.kind != Kind.LIVE }
+            LibMatch.matches(PlaylistStore.channels, c.similar, 40).filter { it.id != src.id && it.id !in seen && it.kind != Kind.LIVE && !AdultContent.isAdult(it) }
         }
         if (l.size >= 4) value = src to l.take(20)
     }
@@ -266,14 +283,14 @@ fun HomeScreen(
     // i.e. the same empty trend list), the selection stayed empty and the big picture was missing.
     val candidates = remember(all, trendItems, movies.size, series.size, tab) {
         when (tab) {
-            1 -> (trendItems.filter { it.kind == Kind.MOVIE }.take(8) + movies.takeLast(30).reversed())
-            2 -> (trendItems.filter { it.kind == Kind.SERIES }.take(8) + series.takeLast(30).reversed())
-            else -> (trendItems.take(8) + movies.takeLast(25).reversed() + series.takeLast(15).reversed())
+            1 -> (trendItems.filter { it.kind == Kind.MOVIE }.take(8) + moviesC.takeLast(30).reversed())
+            2 -> (trendItems.filter { it.kind == Kind.SERIES }.take(8) + seriesC.takeLast(30).reversed())
+            else -> (trendItems.take(8) + moviesC.takeLast(25).reversed() + seriesC.takeLast(15).reversed())
         }.distinctBy { it.id }
     }
     // Movies/series: tabs at the top next to the search (instead of the big buttons under the picture)
     val isVod = tab == 1 || tab == 2
-    val vodBase = if (tab == 1) movies else series
+    val vodBase = if (tab == 1) moviesC else seriesC
     val vodTop = if (tab == 1) topM else topS
     val vodNoun = if (tab == 1) "Filme" else "Serien"
     val openCats: () -> Unit = {
@@ -340,12 +357,12 @@ fun HomeScreen(
     }
     // Tiles with real images from the own library (round 15): scene image of a top title per area,
     // for favorites and My list a title from it, for Live TV the logos of favorite channels.
-    val nowChannels = remember(favLive, hist, live) {
-        (favLive + hist.filter { it.kind == Kind.LIVE }).distinctBy { it.id }.ifEmpty { live.take(20) }
+    val nowChannels = remember(favLiveC, hist, liveC) {
+        (favLiveC + hist.filter { it.kind == Kind.LIVE }).distinctBy { it.id }.ifEmpty { liveC.take(20) }
     }
     // 2.0.7: "What's on now" = favorite channels with the running show; the "Live TV" row then leaves them out (no double row)
-    val whatsOn = remember(favLive, HiddenChannels.version) { WhatsOnLogic.channels(favLive) }
-    val liveRowList = remember(favLive, hist, live, whatsOn, HomeLayout.hidden) { WhatsOnLogic.liveRow(favLive, hist, live, HomeLayout.shown("nowfav")) }
+    val whatsOn = remember(favLiveC, HiddenChannels.version) { WhatsOnLogic.channels(favLiveC) }
+    val liveRowList = remember(favLiveC, hist, liveC, whatsOn, HomeLayout.hidden) { WhatsOnLogic.liveRow(favLiveC, hist, liveC, HomeLayout.shown("nowfav")) }
     val favVod by remember(byId) { derivedStateOf { Library.favs.mapNotNull { byId[it] }.filter { it.kind != Kind.LIVE } } }
     val tileImg by produceState(emptyMap<Int, String>(), topM.size, topS.size, favVod.size, watchList.size) {
         val used = HashSet<String>()
@@ -466,7 +483,7 @@ fun HomeScreen(
         else { lastBack = now; android.widget.Toast.makeText(ctx, Lang.tr("Noch einmal Zurück drücken zum Beenden"), android.widget.Toast.LENGTH_SHORT).show() }
     }
 
-    val resumeList by remember(byId) { derivedStateOf { WatchStore.entries.mapNotNull { e -> byId[e.itemId]?.let { e to it } } } }
+    val resumeList by remember(byId) { derivedStateOf { WatchStore.entries.mapNotNull { e -> if (e.itemId in adultIds) null else byId[e.itemId]?.let { e to it } } } }
     // Movies/series tab: the same lists filtered by kind, kept between recompositions
     val vodKind = if (tab == 1) Kind.MOVIE else Kind.SERIES
     val resumeK = remember(resumeList, vodKind) { resumeList.filter { it.second.kind == vodKind } }
@@ -595,7 +612,7 @@ fun HomeScreen(
                                     "clock" -> { item(key = "clock") { ClockWidget() } }
                                     // Continue watching directly under the tiles: whoever watches a lot wants to continue in few clicks
                                     "resume" -> { if (resumeList.isNotEmpty()) item(key = "resume") { ResumeRow(resumeList, cardW, onResume) } }
-                                    "favch" -> { if (favLive.isNotEmpty()) item(key = "favch") { ItemsRow("Meine Sender", favLive, cardW, onOpen) { onTab(3) } } }
+                                    "favch" -> { if (favLiveC.isNotEmpty()) item(key = "favch") { ItemsRow("Meine Sender", favLiveC, cardW, onOpen) { onTab(3) } } }
                                     "nowfav" -> { if (whatsOn.isNotEmpty()) item(key = "nowfav") { ChannelNowRow("Was läuft gerade", whatsOn, onOpen, rowKey = "nowfav") { onTab(3) } } }
                                     "chnow" -> { if (liveRowList.isNotEmpty()) item(key = "chnow") { ChannelNowRow("Live TV", liveRowList, onOpen) { onTab(3) } } }
                                     // Top 10 always as whole covers (independent of the picture setting)
@@ -608,13 +625,13 @@ fun HomeScreen(
                                     "wl" -> { if (wl.isNotEmpty()) item(key = "wl") { ItemsRow("Meine Liste", wl, cardW, onOpen) { onTab(MenuLogic.MYLIST) } } }
                                     "hist" -> { if (hist.isNotEmpty()) item(key = "hist") { ItemsRow("Zuletzt geschaut", histTop, cardW, onOpen) { onBrowse(BrowseReq("Zuletzt geschaut", hist, SORT_PLAYLIST)) } } }
                                     "newm" -> { if (movies.isNotEmpty()) item(key = "newm") {
-                                        ItemsRow("Neu hinzugefügt · Filme", newMovies, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · Filme", movies, SORT_NEW)) }
+                                        ItemsRow("Neu hinzugefügt · Filme", newMovies, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · Filme", moviesC, SORT_NEW)) }
                                     } }
                                     "topm" -> { if (topM.size >= 8) item(key = "topm") {
                                         ItemsRow("Top bewertet · Filme", topM, cardW, onOpen) { onBrowse(BrowseReq("Top bewertet · Filme", topM, SORT_RATING)) }
                                     } }
                                     "news" -> { if (series.isNotEmpty()) item(key = "news") {
-                                        ItemsRow("Neu hinzugefügt · Serien", newSeries, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · Serien", series, SORT_NEW)) }
+                                        ItemsRow("Neu hinzugefügt · Serien", newSeries, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · Serien", seriesC, SORT_NEW)) }
                                     } }
                                     "tops" -> { if (topS.size >= 8) item(key = "tops") {
                                         ItemsRow("Top bewertet · Serien", topS, cardW, onOpen) { onBrowse(BrowseReq("Top bewertet · Serien", topS, SORT_RATING)) }
@@ -639,7 +656,7 @@ fun HomeScreen(
                         }
                         1, 2 -> {
                             val isM = tab == 1
-                            val base = if (isM) movies else series
+                            val base = if (isM) moviesC else seriesC
                             val top = if (isM) topM else topS
                             val noun = if (isM) "Filme" else "Serien"
                             val kind = if (isM) Kind.MOVIE else Kind.SERIES

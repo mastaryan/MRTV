@@ -57,7 +57,9 @@ class PhoneImportTest {
         assertEquals(0, PhoneImportLogic.langIndex("de-AT,de;q=0.9,en;q=0.8"))
         assertEquals(2, PhoneImportLogic.langIndex("tr-TR,tr;q=0.9"))
         assertEquals(5, PhoneImportLogic.langIndex("sr-Latn-RS"))
-        assertEquals(1, PhoneImportLogic.langIndex("ja-JP,nl;q=0.5"))
+        // 2.0.9: Dutch is an app language now, so "nl" wins over an unsupported "ja"
+        assertEquals(I18nCore.CODES.indexOf("nl"), PhoneImportLogic.langIndex("ja-JP,nl;q=0.5"))
+        assertEquals(1, PhoneImportLogic.langIndex("ja-JP"))
         assertEquals(1, PhoneImportLogic.langIndex(""))
         I18nCore.load(DictA, DictB, DictC, DictD, DictE, DictF, DictG, DictH, DictI)
         assertTrue(PhoneImportLogic.page(2).contains("Televizyona gönder"))

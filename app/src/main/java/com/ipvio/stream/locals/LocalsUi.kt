@@ -90,7 +90,7 @@ fun LocalsPicker(
             val m0 = req()
             itemsIndexed(catalog.states, key = { _, s -> s.code }) { i, s -> PickRow(s.name, modifier = if (i == 0) m0 else Modifier) { go(s.code) } }
         } else {
-            item(key = "back") { PickRow("‹ " + st.name, modifier = Modifier.focusRequester(firstReq), icon = AIcon.Left) { go(null) } }
+            item(key = "back") { PickRow(st.name, modifier = Modifier.focusRequester(firstReq), icon = AIcon.Left) { go(null) } }
             item(key = "h") { Head(Lang.tr("Markt wählen")) }
             items(catalog.marketsIn(st.code), key = { it.code }) { m ->
                 val others = m.states.filter { it != st.code }

@@ -65,6 +65,8 @@ object SportFantasy {
                 if (s.optInt("seasonId") != season || s.optInt("scoringPeriodId") != week || s.optInt("statSplitTypeId") != 1) continue
                 when (s.optInt("statSourceId", -1)) { 1 -> proj = num(s, "appliedTotal"); 0 -> act = num(s, "appliedTotal") }
             }
+            // MR TV 2 (2.0.9): a bye week (or no game) comes as 0 projected and 0 / no points: show dashes, not "0.0"
+            if ((proj ?: 0.0) == 0.0 && (act ?: 0.0) == 0.0) { proj = null; act = null }
             val line = Line(proj, act)
             if (pl.optInt("defaultPositionId") == DST_POS && (pl.optInt("proTeamId") == teamId || pl.optInt("id") == dstId(teamId))) dst = line
             else map[pl.optLong("id").toString()] = line

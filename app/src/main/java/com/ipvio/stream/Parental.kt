@@ -84,5 +84,26 @@ object Parental {
         pinSet = false
     }
 
+    /** MR TV 2 (2.0.9): the Adults country switch (Live TV, Movies, Series) needs the PIN when one is set. */
+    fun adultSwitchNeedsPin(countryId: String): Boolean = pinSet && (countryId == LiveCats.ADULT || countryId == VodCats.ADULT)
+
     fun filter(list: List<Item>): List<Item> = list.filterNot { ParentalLogic.isAdult(it.group, it.title) }
+}
+
+/**
+ * MR TV 2 (2.0.9): is a title adult content? Its category is the Adults category (Live TV table or movie/series table)
+ * or its category or title has an adult keyword. Used to keep adult titles out of every home row, "Recently added" and
+ * search – whatever the profile, PIN or switch. They stay only in, and always in, the Adults category.
+ */
+object AdultContent {
+    fun isAdult(i: Item): Boolean = adultGroup(i) || ParentalLogic.isAdult(i.group, i.title)
+
+    private fun adultGroup(i: Item): Boolean =
+        if (i.kind == Kind.LIVE) LiveCats.current() != null && LiveCats.info(i.group).country == LiveCats.ADULT
+        else VodCats.info(i.group).country == VodCats.ADULT
+
+    fun strip(l: List<Item>): List<Item> {
+        if (l.none { isAdult(it) }) return l
+        return l.filterNot { isAdult(it) }
+    }
 }

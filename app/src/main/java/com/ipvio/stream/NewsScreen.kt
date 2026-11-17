@@ -309,9 +309,12 @@ private fun NewsFamilyCard(fc: NewsLogic.FamilyCard, modifier: Modifier, onClick
                 if (f) Text("OK · alle Sender", color = Accent1, fontSize = spx(11), fontWeight = FontWeight.Bold)
             }
             Text("${fc.channels.size} Sender", color = Tok.TextLow, fontSize = spx(13))
+            // MR TV 2 (2.0.9): at most 3 chips (each name once) plus "+N" – a 4th chip was cut off at the card edge (NBC)
+            val labels = fc.channels.map { it.member.label }.distinct()
+            val chips = NewsLogic.chipLabels(labels)
             Row(horizontalArrangement = Arrangement.spacedBy(dpx(6))) {
-                fc.channels.take(4).forEach { c ->
-                    Text(c.member.label, raw = true, color = Tok.TextMid, fontSize = spx(11), maxLines = 1,
+                chips.forEach { label ->
+                    Text(label, raw = true, color = Tok.TextMid, fontSize = spx(11), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF)).padding(horizontal = dpx(8), vertical = dpx(3)))
                 }
             }

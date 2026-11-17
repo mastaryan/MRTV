@@ -14,6 +14,10 @@ object NewsLogic {
     /** A family card: the channels found (the local NBC station counts for NBC), in member order. */
     class FamilyCard(val family: Family, val channels: List<Found>)
 
+    /** MR TV 2 (2.0.9): chips on a family card – up to 3 names, then "+N" for the rest (so nothing is cut off). */
+    fun chipLabels(labels: List<String>, max: Int = 3): List<String> =
+        if (labels.size <= max) labels else labels.take(max) + ("+" + (labels.size - max))
+
     private fun m(key: String, label: String, re: String, net: String = "") = Member(key, label, Regex("^(?:$re)$"), net)
 
     val NBC = Family("nbc", "NBC", listOf(
