@@ -189,4 +189,25 @@ class Release2010Test {
         assertFalse(Parental.adultLocked)
         assertSame(list, AdultContent.unlessLocked(list))
     }
+
+    // ───── 5. (Ryan, Nov 18) only Recently added and history drop adult titles; the other home rows use the shown list ─────
+
+    @Test fun home_otherRowsKeepAdults_onlyRecentlyAddedDropsThem() {
+        val h = buildHome(list, false, emptySet())
+        assertTrue("movies (top rated, big picture, categories) keep adults", h.movies.any { it.id == "a2" } && h.movies.any { it.id == "a3" })
+        assertTrue("Live TV row keeps adults", h.live.any { it.id == "a1" })
+        assertTrue("Adults category on home stays", h.movieG.values.any { l -> l.any { it.id == "a2" } })
+        assertTrue(h.byId.containsKey("a2"))
+        assertTrue(h.moviesNew.none { AdultContent.isAdult(it) })
+        assertEquals(listOf("n1", "n0"), AdultContent.recentlyAdded(h.moviesNew).map { it.id })
+        val src = File("src/main/java/com/ipvio/stream/HomeScreen.kt").readText()
+        for (gone in listOf("favLiveC", "liveC", "cleanG", "adultIds", "moviesC", "seriesC"))
+            assertFalse("no unconditional adult strip ($gone)", Regex("\\b$gone\\b").containsMatchIn(src))
+    }
+
+    @Test fun home_withHideNoPin_rowsGetNoAdults_viaShownList() {
+        Parental.setHide(ctx, true)
+        val h = buildHome(PlaylistStore.shownOf(list), false, emptySet())
+        assertTrue(h.movies.none { it.id == "a2" }); assertTrue(h.live.none { it.id == "a1" })
+    }
 }
