@@ -1017,7 +1017,10 @@ object PlaylistStore {
         if (askNext && ask) forceAsk = true
         var usedCache = false
         if (rawChannels.isEmpty()) {
-            val r = withContext(Dispatchers.IO) { fromLocal(c, u, allowGz = skipNetworkWhenCached, ask = ask) }
+            // MR TV 2 (2.0.11): a stale cache (written by an older version) is parsed again from the saved whole list even when a
+            // refresh is due – reading the local copy takes seconds, the sequential download (one connection) much longer –
+            // and the fresh download then runs with the list already on screen
+            val r = withContext(Dispatchers.IO) { fromLocal(c, u, allowGz = skipNetworkWhenCached || cacheStale(c, u), ask = ask) }
             usedCache = r == Local.OK
         }
         // Take further simultaneously shown playlists straight from the cache (fast start)
@@ -1075,6 +1078,9 @@ object PlaylistStore {
         loading = false
         return ok
     }
+
+    /** MR TV 2 (2.0.11): the stored cache was written by an older parser (see [PlaylistCacheIO.VERSION]). */
+    private fun cacheStale(c: Context, u: String): Boolean = readHeader(c, u)?.stale == true
 
     /** MR TV 2 (2.0.11): show the stored (possibly outdated) list after a failed download. true = something is shown. */
     private suspend fun staleFallback(c: Context, u: String): Boolean =

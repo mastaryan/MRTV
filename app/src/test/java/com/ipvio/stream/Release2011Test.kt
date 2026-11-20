@@ -43,13 +43,13 @@ class Release2011Test {
 
     @After fun tearDown() { PlaylistStore.clearForTest(); dir.deleteRecursively() }
 
+    private val fresh = "#EXTM3U\n" +
+        "#EXTINF:-1 group-title=\"|NA| USA GENERAL\",USA - USA NETWORK HD\nhttp://h/live/u/p/5.ts\n" +
+        "#EXTINF:-1 group-title=\"|NA| USA NEWS\",USA - CNN\nhttp://h/live/u/p/6.ts\n" +
+        "#EXTINF:-1 group-title=\"FOR ADULTS\",XX: Hot Channel\nhttp://h/live/u/p/1.ts\n"
+
     @Test fun staleCache_noGz_startupDownloadsAndReparses_adultsLoad() {
-        src.writeText(
-            "#EXTM3U\n" +
-            "#EXTINF:-1 group-title=\"|NA| USA GENERAL\",USA - USA NETWORK HD\nhttp://h/live/u/p/5.ts\n" +
-            "#EXTINF:-1 group-title=\"|NA| USA NEWS\",USA - CNN\nhttp://h/live/u/p/6.ts\n" +
-            "#EXTINF:-1 group-title=\"FOR ADULTS\",XX: Hot Channel\nhttp://h/live/u/p/1.ts\n"
-        )
+        src.writeText(fresh)
         val ok = runBlocking { PlaylistStore.load(ctx, url, save = false, skipNetworkWhenCached = true, ask = false) }
         assertTrue("load failed: ${PlaylistStore.error}", ok)
         val titles = PlaylistStore.channels.map { it.title }
@@ -66,5 +66,15 @@ class Release2011Test {
         assertTrue("stale copy shown instead of a blank screen: ${PlaylistStore.error}", ok)
         assertEquals(listOf("USA - USA NETWORK HD"), PlaylistStore.channels.map { it.title })
         assertNull(PlaylistStore.error)
+    }
+
+    /** Task 2: refresh due at startup (no skip) + stale cache + saved whole list: the local copy is reparsed first (fast). */
+    @Test fun staleCache_withGz_refreshDue_reparsesLocalCopyBeforeDownload() {
+        java.util.zip.GZIPOutputStream(PlaylistStore.gzFile(ctx, url).outputStream()).use { it.write(fresh.toByteArray()) }
+        src.delete()   // the download itself fails here: only the local reparse can show the 3 channels
+        val ok = runBlocking { PlaylistStore.load(ctx, url, save = false, skipNetworkWhenCached = false, ask = false) }
+        assertTrue(ok)
+        assertEquals(3, PlaylistStore.channels.size)
+        assertTrue(PlaylistStore.channels.any { it.group == "FOR ADULTS" })
     }
 }
