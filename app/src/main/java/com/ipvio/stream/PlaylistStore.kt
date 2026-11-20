@@ -10,6 +10,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -63,7 +66,7 @@ object PlaylistStore {
      */
     private fun setItems(l: List<Item>, shown: List<Item>? = null) {
         LibMatch.reset()
-        filtered = shown ?: shownOf(l); filteredFor = l; filteredVer = filterVer()
+        filtered = shown ?: shownOf(l); filteredFor = l; filteredVer = filterVer(); filteredBase = baseVer()
         rawChannels = l
     }
 
@@ -72,6 +75,39 @@ object PlaylistStore {
     // shown list is rebuilt when the table loads or a newer one arrives
     private fun filterVer(): Long = Parental.version * 10_000L + (if (DeadLinks.hide) DeadLinks.version else 0) + IgnoredGroups.version * 1_000_000L +
         (if (IgnoredGroups.isEmpty) 0L else LiveCats.version.toLong() shl 40)
+
+    /**
+     * Filter state without the switches themselves: a change here (parental control, broken titles, the Live TV category
+     * table arriving) is applied at once; only a switch change on the filter page is refiltered in the background.
+     */
+    private fun baseVer(): Long = filterVer() - IgnoredGroups.version * 1_000_000L
+
+    // IPVIO 1.4 port: only the "ignore" filter (categories / country switches) changed – refilter in the background
+    private var refilterTick by mutableIntStateOf(0)
+    @Volatile private var filteredBase = -1L
+    @Volatile private var pendingVer = -1L
+    private var refilterJob: Job? = null
+    private val refilterScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Only the "ignore" filter changed (categories or countries switched in settings): filter the whole list in the background
+     * instead of on the main thread while drawing. Until it is done, readers keep the previous list.
+     */
+    @Synchronized private fun refilterLater(raw: List<Item>, ver: Long) {
+        if (pendingVer == ver) return
+        pendingVer = ver
+        refilterJob?.cancel()
+        refilterJob = refilterScope.launch {
+            val r = shownOf(raw)
+            withContext(Dispatchers.Main) {
+                if (rawChannels === raw && filterVer() == ver) {
+                    filtered = r; filteredFor = raw; filteredVer = ver; filteredBase = baseVer()
+                    refilterTick++
+                }
+                if (pendingVer == ver) pendingVer = -1L
+            }
+        }
+    }
 
     internal fun shownOf(l: List<Item>): List<Item> {
         // MR TV 2 (2.0.10): with a PIN set, Hide locks adult titles instead of removing them (see [Parental.lockInsteadOfHide]):
@@ -99,9 +135,15 @@ object PlaylistStore {
         get() {
             val raw = rawChannels
             val ver = filterVer()
+            @Suppress("UNUSED_VARIABLE") val tick = refilterTick
             if (!Parental.hideAdult && !DeadLinks.hide && IgnoredGroups.isEmpty) return raw
+            if (raw === filteredFor && ver != filteredVer && baseVer() == filteredBase) {
+                // Only "ignore" changed: keep the previous list for a moment, filter in the background
+                refilterLater(raw, ver)
+                return filtered
+            }
             if (raw !== filteredFor || ver != filteredVer) {
-                filtered = shownOf(raw); filteredFor = raw; filteredVer = ver
+                filtered = shownOf(raw); filteredFor = raw; filteredVer = ver; filteredBase = baseVer()
             }
             return filtered
         }
@@ -791,7 +833,9 @@ object PlaylistStore {
         primaryItems = emptyList(); primaryUrl = null
         merged = MultiLogic.Merged(emptyList(), emptySet(), emptyMap()); sourceNames = emptyList()
         setItems(emptyList())
-        load(c, lists[i].url, false)
+        // IPVIO 1.4 port: read the playlist stored on the device; download only when there is none yet (or it is outdated) –
+        // a switch back must not reload the whole list. Refreshing follows the refresh plan at app start or "Refresh".
+        load(c, lists[i].url, false, skipNetworkWhenCached = true)
     }
 
     /**

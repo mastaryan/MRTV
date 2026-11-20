@@ -989,15 +989,45 @@ private val OUTLINE_OFFSETS = listOf(-1.5f to 0f, 1.5f to 0f, 0f to -1.5f, 0f to
 private fun FilterPage(ctx: Context) {
     // MR TV 2 (2.0.6): this page hides content. Countries first (Live TV), then languages and provider tags.
     Hint("Everything your login includes is shown. Use this page only if you want to hide something: it disappears everywhere right away, nothing has to be reloaded. Nothing here is turned off unless you turn it off.")
-    CountryHideSection(ctx)
+    // MR TV 2 (2.0.11, IPVIO 1.4 port): country and tag switches only change a draft; it is saved once with "Apply" (or when
+    // leaving the page), so the playlist is not filtered again after every single tick (and that runs off the main thread)
+    IgnoredGroups.init(ctx)
+    val ver = IgnoredGroups.version
+    val base = remember(ver) { IgnoredGroups.snapshot() }
+    var draft by remember(base) { mutableStateOf(base) }
+    val d = IgnoreDraft(draft, draft != base, { draft = it }, { IgnoredGroups.applyDraft(ctx, draft - base, base - draft) }, { draft = base })
+    val latest by rememberUpdatedState(base to draft)
+    DisposableEffect(Unit) {
+        onDispose { val (b, dr) = latest; IgnoredGroups.applyDraft(ctx, dr - b, b - dr) }
+    }
+    CountryHideSection(ctx, d)
     // MR TV 2 (2.0.7): single channels hidden with long OK → "Hide channel"
     HiddenChannelsSection(ctx)
     // MR TV 2 (2.0.7): the same switches for the countries of Movies and Series (e.g. Turkish series = Turkey)
-    VodCountryHideSection(ctx, Kind.MOVIE)
-    VodCountryHideSection(ctx, Kind.SERIES)
+    VodCountryHideSection(ctx, Kind.MOVIE, d)
+    VodCountryHideSection(ctx, Kind.SERIES, d)
     // MR TV 2 (2.0.7): the content language filter itself is here now (it was a button to the Account page)
     LanguageFilterSection(ctx)
-    IgnoredGroupsSection(ctx)
+    IgnoredGroupsSection(ctx, d)
+}
+
+/** Unsaved "ignore" switches (countries, provider tags) of the filter page, shared by its sections. */
+private class IgnoreDraft(
+    val keys: Set<String>,
+    val pending: Boolean,
+    val onEdit: (Set<String>) -> Unit,
+    val onApply: () -> Unit,
+    val onDiscard: () -> Unit,
+)
+
+@Composable
+private fun IgnoreDraftBar(d: IgnoreDraft) {
+    if (!d.pending) return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PillButton("Übernehmen", light = true, icon = AIcon.Check) { d.onApply() }
+        PillButton("Verwerfen") { d.onDiscard() }
+        Text(Lang.tr("Ignoriert") + ": " + d.keys.size, color = Muted, fontSize = 14.sp, raw = true)
+    }
 }
 
 /** MR TV 2 (2.0.6): readable names for the provider's tags on the "Hide content groups" page. */
@@ -1016,22 +1046,21 @@ internal object TagNames {
  * of that country is hidden everywhere (Live TV, guide, search, home). Default: all on.
  */
 @Composable
-private fun CountryHideSection(ctx: Context) {
-    IgnoredGroups.init(ctx)
+private fun CountryHideSection(ctx: Context, d: IgnoreDraft) {
     LiveCats.init(ctx)
-    val ver = IgnoredGroups.version
-    val all = PlaylistStore.channels
-    val countries by produceState<List<Pair<LiveCats.Country, Int>>>(emptyList(), all.size, LiveCats.version) {
+    // keyed on the unfiltered list: switching countries must not start a new count over the whole playlist
+    val rawAll = PlaylistStore.unfilteredChannels()
+    val countries by produceState<List<Pair<LiveCats.Country, Int>>>(emptyList(), rawAll, LiveCats.version) {
         value = withContext(Dispatchers.Default) { CountryHide.countries(PlaylistStore.unfilteredChannels()) }
     }
     SectionTitle("Countries in Live TV")
     Hint("Your login shows the countries your MR TV plan includes. Turn a country off to hide all of its channels on this device. Turn it back on any time.")
     if (countries.isEmpty()) { Hint("Noch keine Playlist geladen."); return }
+    IgnoreDraftBar(d)
     for ((c, n) in countries) {
         val key = IgnoredGroups.countryKey(c.id)
-        ToggleRow(c.name, "$n channels", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
+        ToggleRow(c.name, "$n channels", key !in d.keys, lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> d.onEdit(if (on) d.keys - key else d.keys + key) }
     }
-    if (ver < 0) Spacer(Modifier.height(0.dp))
 }
 
 /**
@@ -1087,22 +1116,20 @@ private fun HiddenChannelsSection(ctx: Context) {
  * that country disappears everywhere (Movies, Series, home, search). Default: all on.
  */
 @Composable
-private fun VodCountryHideSection(ctx: Context, kind: Kind) {
-    IgnoredGroups.init(ctx)
-    val ver = IgnoredGroups.version
-    val all = PlaylistStore.channels
-    val countries by produceState<List<Pair<LiveCats.Country, Int>>>(emptyList(), all.size, kind) {
+private fun VodCountryHideSection(ctx: Context, kind: Kind, d: IgnoreDraft) {
+    val rawAll = PlaylistStore.unfilteredChannels()
+    val countries by produceState<List<Pair<LiveCats.Country, Int>>>(emptyList(), rawAll, kind) {
         value = withContext(Dispatchers.Default) { VodCats.countries(PlaylistStore.unfilteredChannels(), kind) }
     }
     if (countries.size < 2) return
     val noun = if (kind == Kind.MOVIE) "movies" else "series"
     SectionTitle(if (kind == Kind.MOVIE) "Countries in Movies" else "Countries in Series")
     Hint("Turn a country off to hide all of its $noun on this device. Turn it back on any time.", raw = true)
+    IgnoreDraftBar(d)
     for ((c, n) in countries) {
         val key = IgnoredGroups.countryKey(kind, c.id)
-        ToggleRow(c.name, "$n $noun", !IgnoredGroups.has(key), lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> IgnoredGroups.set(ctx, key, !on) }
+        ToggleRow(c.name, "$n $noun", key !in d.keys, lead = { CountryFlag(c, 20.dp) }, raw = true) { on -> d.onEdit(if (on) d.keys - key else d.keys + key) }
     }
-    if (ver < 0) Spacer(Modifier.height(0.dp))
 }
 
 /**
@@ -1110,12 +1137,10 @@ private fun VodCountryHideSection(ctx: Context, kind: Kind) {
  * Switched-off bundles disappear everywhere, the playlist does not have to be reloaded for that. Complements the language filter.
  */
 @Composable
-private fun IgnoredGroupsSection(ctx: Context) {
-    IgnoredGroups.init(ctx)
-    val ver = IgnoredGroups.version
-    val all = PlaylistStore.channels
-    // Counting over the whole (unfiltered) list in the background
-    val stats by produceState<Map<Kind, List<Pair<String, Int>>>>(emptyMap(), all.size, PlaylistStore.langCounts) {
+private fun IgnoredGroupsSection(ctx: Context, d: IgnoreDraft) {
+    // Counting over the whole (unfiltered) list in the background, keyed on that list (not on the filtered one)
+    val rawAll = PlaylistStore.unfilteredChannels()
+    val stats by produceState<Map<Kind, List<Pair<String, Int>>>>(emptyMap(), rawAll, PlaylistStore.langCounts) {
         value = withContext(Dispatchers.Default) {
             val raw = PlaylistStore.unfilteredChannels()
             val out = LinkedHashMap<Kind, List<Pair<String, Int>>>()
@@ -1130,10 +1155,11 @@ private fun IgnoredGroupsSection(ctx: Context) {
     SectionTitle("Provider tags")
     Hint("Movies, series and channels grouped by the short tag your service puts in front of them, for example \"NA\" (North America), \"EN\" (English) or \"AR\" (Arabic). Turn a tag off to hide everything with it.")
     if (stats.isEmpty() || stats.values.all { it.isEmpty() }) { Hint("Noch keine Playlist geladen."); return }
-    if (!IgnoredGroups.isEmpty) {
+    IgnoreDraftBar(d)
+    if (d.keys.isNotEmpty()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Alle wieder einschalten", icon = AIcon.Check) { IgnoredGroups.clear(ctx) }
-            Text(Lang.tr("Ignoriert") + ": " + IgnoredGroups.size, color = Muted, fontSize = 14.sp, raw = true)
+            PillButton("Alle wieder einschalten", icon = AIcon.Check) { d.onEdit(emptySet()) }
+            if (!d.pending) Text(Lang.tr("Ignoriert") + ": " + d.keys.size, color = Muted, fontSize = 14.sp, raw = true)
         }
     }
     val names = mapOf(Kind.MOVIE to "Filme", Kind.SERIES to "Serien", Kind.LIVE to "Live-TV")
@@ -1145,11 +1171,10 @@ private fun IgnoredGroupsSection(ctx: Context) {
             ToggleRow(
                 if (tag.isEmpty()) "Ohne Kennung" else TagNames.label(tag),
                 n.toString() + " Titel",
-                !IgnoredGroups.has(key)
-            ) { on -> IgnoredGroups.set(ctx, key, !on) }
+                key !in d.keys
+            ) { on -> d.onEdit(if (on) d.keys - key else d.keys + key) }
         }
     }
-    if (ver < 0) Spacer(Modifier.height(0.dp))
 }
 
 /**
@@ -1289,10 +1314,8 @@ private fun PlaylistPage(ctx: Context, onAdd: () -> Unit, reload: () -> Unit) {
                 PlaylistStore.setShown(ctx, i, !shown)
                 scope.launch { PlaylistStore.applyMulti(ctx) }
             }
-            if (!isActive) SmallPill("Zur Hauptliste machen") {
-                PlaylistStore.activate(ctx, i)
-                scope.launch { PlaylistStore.load(ctx, pl.url, false) }
-            }
+            // IPVIO 1.4 port: same as the playlist switch in Live TV – from the stored copy, no "No channels yet" flash
+            if (!isActive) SmallPill("Zur Hauptliste machen") { PlaylistStore.switchAsync(ctx, i) }
             SmallPill("Umbenennen") { editing = i; name = pl.name }
             SmallPill("Löschen") {
                 val wasActive = isActive

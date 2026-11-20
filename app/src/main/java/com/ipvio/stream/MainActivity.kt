@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Load settings early so colors and size are right in the very first frame.
         Profiles.init(this)
+        Profiles.prewarm(this)   // IPVIO 1.4 port (T-022): start-up settings files load in parallel
         MrtvLocals.setup()
         val pick = Profiles.needsPicker(this)
         if (!pick) AppSettings.init(this)

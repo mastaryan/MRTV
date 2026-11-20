@@ -77,4 +77,33 @@ class Release2011Test {
         assertEquals(3, PlaylistStore.channels.size)
         assertTrue(PlaylistStore.channels.any { it.group == "FOR ADULTS" })
     }
+
+    /** IPVIO 1.4 port: the faster per-category IgnoredGroups.filter gives exactly the same result as isIgnored per title. */
+    @Test fun ignoredGroupsFilter_sameAsPerTitleCheck() {
+        val fc = File("/workspace/mrtv2-data/livecats.json"); val fs = File("/workspace/mrtv2-data/livestreams.json")
+        val items = ArrayList<Item>()
+        if (fc.exists() && fs.exists()) {
+            val ca = org.json.JSONArray(fc.readText())
+            val cats = (0 until ca.length()).associate { ca.getJSONObject(it).let { o -> o.getString("category_id") to o.getString("category_name") } }
+            val sa = org.json.JSONArray(fs.readText())
+            for (i in 0 until sa.length()) { val o = sa.getJSONObject(i); items.add(Item("l$i", Kind.LIVE, o.optString("name"), null, "http://h/live/u/p/$i.ts", null, cats[o.optString("category_id")] ?: "")) }
+        }
+        items.add(Item("m1", Kind.MOVIE, "EN - Some Movie (2020)", null, "http://h/movie/u/p/1.mp4", null, "VOD - ACTION"))
+        items.add(Item("s1", Kind.SERIES, "TR: Dizi", null, "http://h/series/u/p/1", null, "VOD | TURKISH"))
+        val keySets = listOf(
+            setOf(IgnoredGroups.bundleKey(Kind.LIVE, "NA")),
+            setOf(IgnoredGroups.bundleKey(Kind.LIVE, "AR"), IgnoredGroups.groupKey(Kind.LIVE, "FOR ADULTS"), IgnoredGroups.bundleKey(Kind.SERIES, "SRS")),
+            setOf(IgnoredGroups.countryKey("US"), IgnoredGroups.bundleKey(Kind.MOVIE, "EN")),
+            setOf(IgnoredGroups.countryKey("INT"), IgnoredGroups.bundleKey(Kind.LIVE, ""))
+        )
+        try {
+            for (ks in keySets) {
+                IgnoredGroups.applyDraft(ctx, ks, IgnoredGroups.snapshot() - ks)
+                assertEquals(ks, IgnoredGroups.snapshot())
+                val fast = IgnoredGroups.filter(items).map { it.id }
+                val slow = items.filter { !IgnoredGroups.isIgnored(it) }.map { it.id }
+                assertEquals("keys $ks", slow, fast)
+            }
+        } finally { IgnoredGroups.clear(ctx) }
+    }
 }
