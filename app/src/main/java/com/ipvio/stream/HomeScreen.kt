@@ -111,7 +111,9 @@ internal class HomeData(
     /** MR TV 2 (2.0.7): movieG/seriesG are the provider categories, by country with clean names ([VodCats]). */
     val vodClean: Boolean = false,
     // MR TV 2 (2.0.10): movies/series without adult titles, only for "Recently added" (computed here, off the main thread)
-    val moviesNew: List<Item> = movies, val seriesNew: List<Item> = series
+    val moviesNew: List<Item> = movies, val seriesNew: List<Item> = series,
+    // movies released this year (provider year / year in the title), never adult titles
+    val newReleases: List<Item> = emptyList()
 )
 
 internal fun buildHome(all: List<Item>, ipvioWanted: Boolean, trend: Set<String>): HomeData {
@@ -129,7 +131,8 @@ internal fun buildHome(all: List<Item>, ipvioWanted: Boolean, trend: Set<String>
         live, movies, series, providerGroups(live), movieP, seriesP,
         if (ipvio) ipvioGroups(movies) else VodCats.ordered(movieP), if (ipvio) ipvioGroups(series) else VodCats.ordered(seriesP),
         topRated(movies), topRated(series), all.associateBy { it.id }, trendItems, genresOk, vodClean = !ipvio,
-        moviesNew = AdultContent.strip(movies), seriesNew = AdultContent.strip(series)
+        moviesNew = AdultContent.strip(movies), seriesNew = AdultContent.strip(series),
+        newReleases = NewReleases.of(movies)
     )
 }
 
@@ -232,6 +235,7 @@ fun HomeScreen(
     val seriesNew = data.seriesNew
     val newMovies = remember(moviesNew) { AdultContent.recentlyAdded(moviesNew) }
     val newSeries = remember(seriesNew) { AdultContent.recentlyAdded(seriesNew) }
+    val newReleases = data.newReleases
     val histTop = remember(hist) { hist.take(30) }
     val trendItems = data.trendItems
     val trendTop = remember(trendItems) { trendItems.take(10) }
@@ -619,6 +623,9 @@ fun HomeScreen(
                                     "newm" -> { if (movies.isNotEmpty()) item(key = "newm") {
                                         ItemsRow("Neu hinzugefügt · Filme", newMovies, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · Filme", moviesNew, SORT_NEW)) }
                                     } }
+                                    "newrel" -> { if (newReleases.isNotEmpty()) item(key = "newrel") {
+                                        ItemsRow("Neuerscheinungen", newReleases, cardW, onOpen) { onBrowse(BrowseReq("Neuerscheinungen · Filme", newReleases, SORT_NEW)) }
+                                    } }
                                     "topm" -> { if (topM.size >= 8) item(key = "topm") {
                                         ItemsRow("Top bewertet · Filme", topM, cardW, onOpen) { onBrowse(BrowseReq("Top bewertet · Filme", topM, SORT_RATING)) }
                                     } }
@@ -674,6 +681,7 @@ fun HomeScreen(
                             if (recent.isNotEmpty()) item(key = "hr$tab") { ItemsRow("Zuletzt geschaut", recent, cardW, onOpen) { onBrowse(BrowseReq("Zuletzt geschaut · $noun", recent, SORT_PLAYLIST)) } }
                             if (base.isEmpty()) item { EmptyHint("Keine $noun in dieser Playlist") }
                             if (base.isNotEmpty()) item(key = "new$tab") { ItemsRow("Neu hinzugefügt", if (isM) newMovies else newSeries, cardW, onOpen) { onBrowse(BrowseReq("Neu hinzugefügt · $noun", if (isM) moviesNew else seriesNew, SORT_NEW)) } }
+                            if (isM && newReleases.isNotEmpty()) item(key = "newrel$tab") { ItemsRow("Neuerscheinungen", newReleases, cardW, onOpen) { onBrowse(BrowseReq("Neuerscheinungen · Filme", newReleases, SORT_NEW)) } }
                             if (top.size >= 8) item(key = "best$tab") { ItemsRow("Top bewertet", top, cardW, onOpen) { onBrowse(BrowseReq("Top bewertet · $noun", top, SORT_RATING)) } }
                             groups.entries.take(12).forEach { (g, l) -> item(key = "G$tab$g") { val t = vodTitle(g); ItemsRow(t, l, cardW, onOpen, raw = true) { onBrowse(BrowseReq(t, l, SORT_NEW)) } } }
                             if (groups.size > 12) item { EmptyHint("Weitere Kategorien findest du unter „Kategorien“ oben.") }

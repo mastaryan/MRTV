@@ -194,7 +194,7 @@ object PlaylistCacheIO {
             counts[lang] = (counts[lang] ?: 0) + 1
             langHidden = lang in hidden
         }
-        if (langHidden && !AdultContent.isAdultGroup(kind, group)) return null
+        if (langHidden && !AdultContent.isAdultGroup(kind, group) && !AdultContent.isAdultName(title) && !AdultContent.isAdultName(rawTitle)) return null
         return Item(
             id = id, kind = kind, title = title, year = if (y < 0) null else y, url = url, logo = logo,
             group = group, episodes = EpisodeTable.of(eps, pool), quality = quality, tvgId = tvg, lang = lang

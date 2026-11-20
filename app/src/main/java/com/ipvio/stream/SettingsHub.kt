@@ -438,13 +438,16 @@ private fun ParentalPage(ctx: Context, onExit: () -> Unit) {
             },
             { err = null; step = 0 })
         else -> {
-            ToggleRow(
+            // MR TV 2 (2.0.10): a plain Yes / No instead of an on/off switch (Yes = hide, or lock behind the PIN when one is set)
+            SelectRow(
                 "Inhalte für Erwachsene ausblenden",
-                "Blendet Kategorien und Titel mit Begriffen wie XXX, Adult oder 18+ in der ganzen App aus: Startseite, Suche, Listen und Live-TV.",
-                Parental.hideAdult
-            ) { Parental.setHide(ctx, it) }
-            if (Parental.hideAdult) Text("Der Schutz ist aktiv.", color = Accent2, fontSize = 15.sp)
-            else Text(if (hiddenCount > 0) "$hiddenCount Einträge in deiner Playlist würden ausgeblendet." else "Kein Erwachsenen-Inhalt erkannt.", color = Muted, fontSize = 15.sp)
+                if (Parental.hideAdult) "Ja" else "Nein",
+                listOf("Ja", "Nein"),
+                if (Parental.hideAdult) 0 else 1
+            ) { Parental.setHide(ctx, it == 0) }
+            Hint("Ja blendet die Inhalte für Erwachsene aus. Ist eine PIN gesetzt, bleiben sie in ihrer Kategorie Erwachsene und öffnen sich erst nach der PIN. Nein zeigt sie.")
+            if (Parental.hideAdult) Text(if (Parental.pinSet) "Ausgeblendet – mit PIN in der Kategorie Erwachsene gesperrt." else "Ausgeblendet.", color = Accent2, fontSize = 15.sp)
+            else Text(if (hiddenCount > 0) "$hiddenCount Einträge in deiner Playlist sind sichtbar." else "Kein Erwachsenen-Inhalt erkannt.", color = Muted, fontSize = 15.sp)
             SectionTitle("PIN")
             Text(if (Parental.pinSet) "PIN ist gesetzt" else "Keine PIN gesetzt", color = if (Parental.pinSet) Accent2 else Muted, fontSize = 16.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

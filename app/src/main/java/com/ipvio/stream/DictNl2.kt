@@ -59,6 +59,10 @@ PIN bestätigen¦Pincode bevestigen
 Gib die PIN noch einmal ein.¦Voer de pincode nog een keer in.
 Die PINs stimmen nicht überein¦De pincodes komen niet overeen
 Inhalte für Erwachsene ausblenden¦Inhoud voor volwassenen verbergen
+Ja blendet die Inhalte für Erwachsene aus. Ist eine PIN gesetzt, bleiben sie in ihrer Kategorie Erwachsene und öffnen sich erst nach der PIN. Nein zeigt sie.¦Ja verbergt inhoud voor volwassenen. Met een pincode blijft die in de categorie Volwassenen en opent die pas na de pincode. Nee toont die.
+Ausgeblendet – mit PIN in der Kategorie Erwachsene gesperrt.¦Verborgen – in de categorie Volwassenen vergrendeld met je pincode.
+Ausgeblendet.¦Verborgen.
+{#0} Einträge in deiner Playlist sind sichtbar.¦{#0} items in je playlist zijn zichtbaar.
 Inhalte für Erwachsene sind mit einer PIN geschützt.¦Inhoud voor volwassenen is met een pincode beveiligd.
 Blendet Kategorien und Titel mit Begriffen wie XXX, Adult oder 18+ in der ganzen App aus: Startseite, Suche, Listen und Live-TV.¦Verbergt categorieën en titels met termen als XXX, Adult of 18+ in de hele app: startpagina, zoeken, lijsten en live-tv.
 Der Schutz ist aktiv.¦De beveiliging is actief.

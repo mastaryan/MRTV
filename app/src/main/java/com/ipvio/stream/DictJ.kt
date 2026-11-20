@@ -373,6 +373,9 @@ Weil du etwas geschaut hast¦Because you watched something¦¦¦¦¦¦¦
 Titel, die du dir gemerkt hast¦Titles you saved¦¦¦¦¦¦¦
 Alles, was du zuletzt gestartet hast¦Everything you started recently¦¦¦¦¦¦¦
 Neue Filme¦New movies¦¦¦¦¦¦¦
+Neuerscheinungen¦New Releases¦Yeni Çıkanlar¦Nova izdanja¦Nova izdanja¦Nova izdanja¦Novedades¦Nouveautés¦Nuove uscite
+Neuerscheinungen · Filme¦New Releases · Movies¦Yeni Çıkanlar · Filmler¦Nova izdanja · Filmovi¦Nova izdanja · Filmovi¦Nova izdanja · Filmovi¦Novedades · Películas¦Nouveautés · Films¦Nuove uscite · Film
+Filme, die in diesem Jahr erschienen sind¦Movies released this year¦Bu yıl çıkan filmler¦Filmovi objavljeni ove godine¦Filmovi objavljeni ove godine¦Filmovi objavljeni ove godine¦Películas estrenadas este año¦Films sortis cette année¦Film usciti quest’anno
 Zuletzt hinzugefügte Filme¦Recently added movies¦¦¦¦¦¦¦
 Beste Filme¦Best movies¦¦¦¦¦¦¦
 Die am besten bewerteten Filme¦The best-rated movies¦¦¦¦¦¦¦

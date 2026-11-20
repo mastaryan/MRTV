@@ -116,13 +116,15 @@ class UpNext207Test {
     @Test fun newHomeBlockGoesNextToItsNeighbourNotToTheEnd() {
         val old = listOf("hero", "tiles", "resume", "favch", "chnow", "trend", "because", "wl", "hist", "newm", "topm", "news", "tops", "sg", "mg")
         val n = HomeLayout.normalize(old)
-        assertEquals(old.size + 1, n.size)
+        assertEquals(old.size + 2, n.size)   // 2.0.10: nowfav + newrel
         assertEquals(n.indexOf("resume") + 1, n.indexOf("nowfav"))
+        assertEquals(n.indexOf("newm") + 1, n.indexOf("newrel"))
         assertEquals("hero", n.first())
         // a user who moved "resume" down keeps the order; the new block follows it
         val moved = listOf("hero", "tiles", "favch", "chnow", "trend", "because", "wl", "hist", "newm", "resume", "topm", "news", "tops", "sg", "mg")
         val m = HomeLayout.normalize(moved)
-        assertEquals(moved.take(10) + "nowfav" + moved.drop(10), m)
+        assertEquals(m.indexOf("resume") + 1, m.indexOf("nowfav"))
+        assertEquals(m.indexOf("newm") + 1, m.indexOf("newrel"))
         assertTrue(HomeLayout.blocks.any { it.id == "nowfav" })
     }
 

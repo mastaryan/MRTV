@@ -121,6 +121,9 @@ object Parental {
 object AdultContent {
     fun isAdult(i: Item): Boolean = adultGroup(i.kind, i.group) || ParentalLogic.isAdult(i.group, i.title)
 
+    /** Title only (e.g. "XX: …"): used when the language filter is about to drop an entry. */
+    fun isAdultName(name: String): Boolean = ParentalLogic.isAdult("", name)
+
     private fun adultGroup(kind: Kind, group: String): Boolean =
         if (kind == Kind.LIVE) LiveCats.current() != null && LiveCats.info(group).country == LiveCats.ADULT
         else VodCats.info(group).country == VodCats.ADULT
@@ -171,3 +174,17 @@ object AdultContent {
     /** Is the title with this id adult content (looked up in everything loaded, also what Hide removes)? */
     fun isAdultId(id: String): Boolean = id in idsOf(PlaylistStore.unfilteredChannels())
 }
+
+/**
+ * MR TV 2 (2.0.10): movies whose release year is this year (from the provider's year / release date, or a year in
+ * the title like "(2026)"). Adult titles are never included. Used for the Home "New Releases" row.
+ */
+object NewReleases {
+    fun currentYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+    fun of(movies: List<Item>, year: Int = currentYear()): List<Item> {
+        if (movies.isEmpty()) return movies
+        return AdultContent.strip(movies).filter { it.year == year }
+    }
+}
+

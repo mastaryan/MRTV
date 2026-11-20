@@ -7,7 +7,7 @@ object ParentalLogic {
     private val GROUP_RE = Regex(
         """(?i)(^|[^a-z0-9])(xxx|porn\w*|adult\w*|erotic\w*|erotik\w*|sex|nsfw|hentai|erwachsene\w*|fsk ?18|ab 18|for adults|18\s?\+|\+\s?18)($|[^a-z0-9])"""
     )
-    private val TITLE_RE = Regex("""(?i)(^|[^a-z0-9])(xxx|porn\w*|hentai|nsfw|18\s?\+|\[adult\]|\(adult\))($|[^a-z0-9])""")
+    private val TITLE_RE = Regex("""(?i)(^|[^a-z0-9])(xxx|porn\w*|hentai|nsfw|18\s?\+|\[adult\]|\(adult\)|xx\s*[|:])($|[^a-z0-9])""")
 
     fun isAdult(group: String, title: String): Boolean =
         GROUP_RE.containsMatchIn(group) || TITLE_RE.containsMatchIn(title)

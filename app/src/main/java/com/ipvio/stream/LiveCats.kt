@@ -260,7 +260,7 @@ object LiveCats {
 
     /**
      * Sections in display order: the table's "first" countries (United States, International), then all others A–Z,
-     * the "last" ones (Adults) at the end. Inside a section: by order, then label. [groups] = raw category -> channels.
+     * the "last" ones (Adults) at the end. Inside a section: United States through CW & MyNetwork in table order, then A–Z; other countries by table order, then label. [groups] = raw category -> channels.
      */
     fun sections(groups: Map<String, List<Item>>, virtual: Map<String, List<Item>>): List<Section> {
         val m = model
@@ -280,7 +280,21 @@ object LiveCats {
             val f = first.indexOf(it); val l = last.indexOf(it)
             if (f >= 0) f else if (l >= 0) 10_000 + l else 1000
         }, { country(it).name.lowercase(Locale.ROOT) }))
-        return ids.map { id -> Section(country(id), by.getValue(id).sortedWith(compareBy({ it.order }, { it.label.lowercase(Locale.ROOT) }))) }
+        return ids.map { id -> Section(country(id), sortSectionRows(id, by.getValue(id))) }
+    }
+
+    /**
+     * MR TV 2 (2.0.10): United States keeps the current top order through CW & MyNetwork (order 25 in the table);
+     * every category after that is A–Z (case-insensitive). Other countries stay by table order, then label.
+     * The Adults country itself is already last ([last]).
+     */
+    internal fun sortSectionRows(country: String, rows: List<Row>): List<Row> {
+        val byOrder = rows.sortedWith(compareBy({ it.order }, { it.label.lowercase(Locale.ROOT) }))
+        if (country != "US") return byOrder
+        val pinAt = byOrder.lastOrNull { it.label.equals("CW & MyNetwork", ignoreCase = true) }?.order ?: 25
+        val pin = byOrder.filter { it.order <= pinAt }
+        val rest = byOrder.filter { it.order > pinAt }.sortedBy { it.label.lowercase(Locale.ROOT) }
+        return pin + rest
     }
 }
 

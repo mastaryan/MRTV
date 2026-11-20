@@ -15,6 +15,9 @@ class ParentalLogicTest {
         assertFalse(ParentalLogic.isAdult("Filme", "Essex Boys"))
         assertTrue(ParentalLogic.isAdult("Filme", "Something XXX"))
         assertTrue(ParentalLogic.isAdult("Filme", "Anime [ADULT]"))
+        assertTrue(ParentalLogic.isAdult("FOR ADULTS", "XX: FAP TV"))
+        assertTrue(ParentalLogic.isAdult("", "XX: FAP TV"))
+        assertFalse(ParentalLogic.isAdult("Musik", "USA - ADULT SWIM HD"))
     }
 
     @Test fun pin() {

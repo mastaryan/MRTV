@@ -210,4 +210,131 @@ class Release2010Test {
         val h = buildHome(PlaylistStore.shownOf(list), false, emptySet())
         assertTrue(h.movies.none { it.id == "a2" }); assertTrue(h.live.none { it.id == "a1" })
     }
+
+    // ───── 2.0.10 release: untagged language, Yes/No hide, category order, New Releases ─────
+
+    @Test fun adultLive_isUntaggedLanguage_butLoadsWhenEnglishOnly() {
+        val m3u = "#EXTM3U\n" + XtreamLogic.liveEntry(acct, mapOf("stream_id" to "1", "name" to "XX: FAP TV COMPILATION TV", "category_id" to "a"), mapOf("a" to "FOR ADULTS"))!!
+        val full = M3uParser.parseLines(m3u.lineSequence())
+        val adult = full.items.single()
+        assertEquals("FOR ADULTS", adult.group)
+        assertEquals(LangTagLogic.UNKNOWN, adult.lang)
+        assertEquals("XX", IgnoredGroups.tagOf(adult))
+        assertFalse("nothing hidden by default", IgnoredGroups.isIgnored(adult))
+        assertTrue(AdultContent.isAdult(adult))
+        assertTrue(ParentalLogic.isAdult("", "XX: FAP TV COMPILATION TV"))
+        val hidden = full.counts.keys - setOf("en")
+        assertTrue("Untagged is hidden when only English is picked", LangTagLogic.UNKNOWN in hidden)
+        val p = M3uParser.parseLines(m3u.lineSequence(), hidden)
+        assertEquals(1, p.items.size)
+        assertEquals(LiveCats.ADULT, LiveCats.info(p.items[0].group).country)
+    }
+
+    @Test fun snapshot_englishOnly_adultsAreUntagged_inAdultsCategory_andFavoritable() {
+        val fc = File(data, "livecats.json"); val fs = File(data, "livestreams.json")
+        if (!fc.exists() || !fs.exists()) return
+        val ca = JSONArray(fc.readText())
+        val cats = (0 until ca.length()).associate { ca.getJSONObject(it).let { o -> o.getString("category_id") to o.getString("category_name") } }
+        val sa = JSONArray(fs.readText())
+        val sb = StringBuilder("#EXTM3U\n")
+        for (i in 0 until sa.length()) {
+            val o = sa.getJSONObject(i)
+            val f = mapOf("stream_id" to o.optString("stream_id"), "name" to o.optString("name"), "category_id" to o.optString("category_id"))
+            XtreamLogic.liveEntry(acct, f, cats)?.let { sb.append(it).append('\n') }
+        }
+        val pre = setOf("en")
+        val full = M3uParser.parseLines(sb.lineSequence())
+        val p = M3uParser.parseLines(sb.lineSequence(), full.counts.keys - pre)
+        val adults = p.items.filter { it.group == "FOR ADULTS" }
+        assertEquals(187, adults.size)
+        assertTrue("most adult live channels have no language tag (Untagged)", adults.count { it.lang == LangTagLogic.UNKNOWN } >= 100)
+        assertTrue(adults.all { AdultContent.isAdult(it) })
+        assertTrue(adults.all { IgnoredGroups.tagOf(it) == "XX" })
+        assertTrue(adults.all { AdultContent.isAdult(it) })
+        val shown = PlaylistStore.shownOf(p.items)
+        assertEquals(187, shown.count { it.group == "FOR ADULTS" })
+        val groups = LinkedHashMap<String, List<Item>>()
+        for (i in shown) if (i.kind == Kind.LIVE) groups.getOrPut(i.group) { ArrayList() }.let { (it as ArrayList).add(i) }
+        val secs = LiveCats.sections(groups, emptyMap())
+        assertEquals(LiveCats.ADULT, secs.last().country.id)
+        assertTrue(secs.last().rows.any { it.key == "FOR ADULTS" })
+        Library.init(ctx)
+        if (adults[0].id in Library.favs) Library.toggleFav(ctx, adults[0].id)
+        Library.toggleFav(ctx, adults[0].id)
+        assertTrue(adults[0].id in Library.favs)
+        Library.toggleFav(ctx, adults[0].id)
+    }
+
+    @Test fun hideAdult_yesHides_noShows_pinLocks() {
+        Parental.setHide(ctx, false)
+        assertEquals(list.map { it.id }, PlaylistStore.shownOf(list).map { it.id })
+        Parental.setHide(ctx, true)
+        assertTrue(PlaylistStore.shownOf(list).none { AdultContent.isAdult(it) })
+        Parental.setPin(ctx, "4321")
+        assertTrue(Parental.adultLocked)
+        assertEquals(list.map { it.id }, PlaylistStore.shownOf(list).map { it.id })
+        val src = File("src/main/java/com/ipvio/stream/SettingsHub.kt").readText()
+        assertTrue(src.contains("if (Parental.hideAdult) 0 else 1"))
+        assertFalse(src.contains("ToggleRow(\n                \"Inhalte für Erwachsene ausblenden\""))
+    }
+
+    @Test fun vodAndLive_adultsCategoryIsLast() {
+        val groups = mapOf(
+            "|NA| USA GENERAL" to listOf(Item("u", Kind.LIVE, "USA Network", null, "http://h/live/u/p/1.ts", null, "|NA| USA GENERAL")),
+            "FOR ADULTS" to listOf(Item("a", Kind.LIVE, "XX: One", null, "http://h/live/u/p/2.ts", null, "FOR ADULTS")),
+            "|UK| GENERAL" to listOf(Item("k", Kind.LIVE, "BBC", null, "http://h/live/u/p/3.ts", null, "|UK| GENERAL"))
+        )
+        val live = LiveCats.sections(groups, emptyMap())
+        assertEquals(listOf("US", "GB", LiveCats.ADULT), live.map { it.country.id })
+        val movies = mapOf(
+            "VOD - ACTION [EN]" to listOf(Item("m", Kind.MOVIE, "Heat (1995)", 1995, "http://h/movie/u/p/1.mp4", null, "VOD - ACTION [EN]")),
+            "VOD - ADULT +18" to listOf(Item("x", Kind.MOVIE, "Hot (2020)", 2020, "http://h/movie/u/p/2.mp4", null, "VOD - ADULT +18")),
+            "VOD - TURKISH" to listOf(Item("t", Kind.MOVIE, "Film (2020)", 2020, "http://h/movie/u/p/3.mp4", null, "VOD - TURKISH"))
+        )
+        val vod = VodCats.sections(movies)
+        assertEquals(VodCats.ADULT, vod.last().country.id)
+        assertEquals("Adults", vod.last().rows[0].label)
+        val series = VodCats.sections(mapOf(
+            "SRS - NETFLIX [EN]" to listOf(Item("s", Kind.SERIES, "Show", null, "http://h/series/u/p/1.xtser", null, "SRS - NETFLIX [EN]")),
+            "VOD - ADULT +18" to listOf(Item("sa", Kind.SERIES, "Adult Show", null, "http://h/series/u/p/2.xtser", null, "VOD - ADULT +18"))
+        ))
+        assertEquals(VodCats.ADULT, series.last().country.id)
+    }
+
+    @Test fun liveCategories_keepTopThroughCw_thenAlpha_adultsLast() {
+        val fc = File(data, "livecats.json"); val fs = File(data, "livestreams.json")
+        if (!fc.exists() || !fs.exists()) return
+        val ca = JSONArray(fc.readText())
+        val cats = (0 until ca.length()).associate { ca.getJSONObject(it).let { o -> o.getString("category_id") to o.getString("category_name") } }
+        val sa = JSONArray(fs.readText())
+        val groups = LinkedHashMap<String, ArrayList<Item>>()
+        var id = 0
+        for (i in 0 until sa.length()) {
+            val o = sa.getJSONObject(i)
+            val g = cats[o.optString("category_id")] ?: continue
+            groups.getOrPut(g) { ArrayList() }.add(Item("l"+id++, Kind.LIVE, o.optString("name"), null, "http://h/live/u/p/$id.ts", null, g))
+        }
+        val secs = LiveCats.sections(groups, emptyMap())
+        assertEquals(LiveCats.ADULT, secs.last().country.id)
+        val us = secs.first { it.country.id == "US" }.rows.map { it.label }
+        val pin = listOf("General", "ABC", "CBS", "FOX", "NBC", "PBS", "CW & MyNetwork")
+        assertEquals(pin, us.take(pin.size))
+        val rest = us.drop(pin.size)
+        assertEquals(rest.sortedWith(String.CASE_INSENSITIVE_ORDER), rest)
+        assertFalse(rest.isEmpty())
+    }
+
+    @Test fun newReleases_currentYear_excludesAdults_andMissingYear() {
+        val y = 2026
+        val movies = listOf(
+            Item("n0", Kind.MOVIE, "Old (1990)", 1990, "http://h/movie/u/p/10.mp4", null, "VOD - ACTION [EN]"),
+            Item("n1", Kind.MOVIE, "Fresh (2026)", 2026, "http://h/movie/u/p/11.mp4", null, "VOD - ACTION [EN]"),
+            Item("n2", Kind.MOVIE, "No Year", null, "http://h/movie/u/p/12.mp4", null, "VOD - ACTION [EN]"),
+            Item("a2", Kind.MOVIE, "Hot Movie (2026)", 2026, "http://h/movie/u/p/2.mp4", null, "VOD - ADULT +18")
+        )
+        assertEquals(listOf("n1"), NewReleases.of(movies, y).map { it.id })
+        val withYear = M3uParser.parse(XtreamLogic.movieEntry(acct, mapOf("stream_id" to "9", "name" to "Brand New", "year" to "2026", "category_id" to "c"), mapOf("c" to "VOD - ACTION [EN]"))!!.let { "#EXTM3U\n$it" })
+        assertEquals(2026, withYear.single().year)
+        assertTrue(withYear.single().title.contains("Brand New"))
+    }
 }

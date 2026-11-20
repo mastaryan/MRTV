@@ -99,6 +99,7 @@ private val HOME_BLOCKS = listOf(
     LayoutBlock("wl", "Meine Liste", "Titel, die du dir gemerkt hast"),
     LayoutBlock("hist", "Zuletzt geschaut", "Alles, was du zuletzt gestartet hast"),
     LayoutBlock("newm", "Neue Filme", "Zuletzt hinzugefügte Filme"),
+    LayoutBlock("newrel", "Neuerscheinungen", "Filme, die in diesem Jahr erschienen sind"),
     LayoutBlock("topm", "Beste Filme", "Die am besten bewerteten Filme"),
     LayoutBlock("news", "Neue Serien", "Zuletzt hinzugefügte Serien"),
     LayoutBlock("tops", "Beste Serien", "Die am besten bewerteten Serien"),
