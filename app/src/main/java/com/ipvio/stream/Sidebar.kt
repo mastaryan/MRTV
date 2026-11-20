@@ -146,6 +146,20 @@ fun MenuIcon(id: Int, color: Color, modifier: Modifier = Modifier) {
                 line(.5f, .32f, .68f, .32f); line(.5f, .44f, .68f, .44f)
                 line(.24f, .58f, .68f, .58f); line(.24f, .7f, .68f, .7f)
             }
+            12 -> { // 2.0.12: Adults = no-under-18 sign (circle, 18, diagonal slash)
+                val c = Offset(.5f * s, .5f * s)
+                drawCircle(color, radius = .44f * s, center = c, style = sw)
+                // "1"
+                line(.30f, .36f, .36f, .30f)
+                line(.36f, .30f, .36f, .70f)
+                line(.30f, .70f, .42f, .70f)
+                // "8" — two stacked circles
+                val eightSw = Stroke(width = w * 0.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawCircle(color, radius = .09f * s, center = Offset(.62f * s, .40f * s), style = eightSw)
+                drawCircle(color, radius = .10f * s, center = Offset(.62f * s, .60f * s), style = eightSw)
+                // slash on top
+                drawLine(color, Offset(.20f * s, .80f * s), Offset(.80f * s, .20f * s), strokeWidth = w * 1.25f, cap = StrokeCap.Round)
+            }
             else -> {
                 for (y in listOf(.26f, .5f, .74f)) line(.12f, y, .88f, y)
             }
@@ -205,7 +219,10 @@ fun Sidebar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier, activeFocus: Foc
     val expanded = (focusIn && !ViewLive.active) || SidebarPrefs.labels
     val fm = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val visible = AppSettings.menuOrder.filter { it !in AppSettings.menuHidden }
+    val chans = PlaylistStore.channels
+    val hasAdults = remember(chans, Parental.version) { chans.any { AdultContent.isAdult(it) } }
+    val showAdults = AdultsLogic.showEntry(Parental.hideAdult, Parental.pinSet, hasAdults)
+    val visible = AppSettings.menuOrder.filter { it !in AppSettings.menuHidden && (it != MenuLogic.ADULTS || showAdults) }
     val activeVisible = tab in visible
     // Back into the content: the direction away from the bar
     val outKey = when (pos) { SidebarPrefs.RIGHT -> Key.DirectionLeft; SidebarPrefs.TOP -> Key.DirectionDown; else -> Key.DirectionRight }

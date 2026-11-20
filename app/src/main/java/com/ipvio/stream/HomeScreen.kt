@@ -565,6 +565,7 @@ fun HomeScreen(
                 tab == 3 -> LiveTab(live, liveP, favLive, onOpen, onPlayNow)
                 tab == MenuLogic.SPORT -> SportHub(live) { ch, l -> ZapContext.list = l; ZapContext.key = null; onOpen(ch) }
                 tab == MenuLogic.NEWS -> NewsScreen(live) { ch, l -> ZapContext.list = l; ZapContext.key = null; onOpen(ch) }
+                tab == MenuLogic.ADULTS -> AdultsScreen(all, onOpen, onTab)
                 // The selected row stays in the lower half (PivotSpec); rows above are hidden so that at the top
                 // title and info of the selected title are free (billboard)
                 else -> CompositionLocalProvider(

@@ -5,7 +5,7 @@ package com.ipvio.stream
  * Guarantees: every area occurs exactly once, "Start" (0) and "Settings" (5) can never be hidden.
  */
 object MenuLogic {
-    const val COUNT = 12
+    const val COUNT = 13
     const val HOME = 0
     const val SEARCH = 4
     const val SETTINGS = 5
@@ -19,8 +19,11 @@ object MenuLogic {
     const val SPORT = 10
     /** 2.0.7: News – network families, other news channels, top stories, local news. Sits right under Sports. */
     const val NEWS = 11
+    /** 2.0.12: Adults – left-menu shortcut to the Adults Live TV (and VOD) category at the bottom of a long list. */
+    const val ADULTS = 12
+    const val LIVE = 3
     /** Wie im Entwurf: Home, Live TV, Filme, Serien, EPG, Favoriten, Meine Liste, (Suche), Einstellungen. */
-    val DEFAULT_ORDER = listOf(0, 3, 1, 2, SPORT, NEWS, EPG, FAVS, MYLIST, VERLAUF, SEARCH, 5)
+    val DEFAULT_ORDER = listOf(0, LIVE, ADULTS, 1, 2, SPORT, NEWS, EPG, FAVS, MYLIST, VERLAUF, SEARCH, 5)
     /**
      * Search sits at the top in the header, not in the sidebar: hidden by default.
      * EPG (round 14, user's wish): also hidden – the TV guide is reachable via Live TV.
@@ -32,10 +35,13 @@ object MenuLogic {
         val order = (raw ?: DEFAULT_ORDER.joinToString(",")).split(",").mapNotNull { it.trim().toIntOrNull() }
             .filter { it in 0 until COUNT }.distinct().toMutableList()
         for (id in 0 until COUNT) if (id !in order) {
-            // New area (saved order from before): insert before "Settings", not after; News goes right under Sports
+            // New area (saved order from before): insert before "Settings", not after;
+            // Adults goes right under Live TV, News right under Sports
             val sp = order.indexOf(SPORT)
+            val live = order.indexOf(LIVE)
             val s = order.indexOf(SETTINGS)
-            if (id == NEWS && sp >= 0) order.add(sp + 1, id)
+            if (id == ADULTS && live >= 0) order.add(live + 1, id)
+            else if (id == NEWS && sp >= 0) order.add(sp + 1, id)
             else if (id >= EPG && s >= 0) order.add(s, id) else order.add(id)
         }
         return order
