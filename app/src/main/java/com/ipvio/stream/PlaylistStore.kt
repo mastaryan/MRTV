@@ -106,6 +106,9 @@ object PlaylistStore {
             return filtered
         }
 
+    /** Tests only: forget the shown list (as after a fresh app start). */
+    internal fun clearForTest() { setItems(emptyList()); error = null }
+
     /** All loaded entries without the "Ignore" filters, parental control and broken titles – for managing ignored groups. */
     fun unfilteredChannels(): List<Item> = rawChannels
 
@@ -371,8 +374,8 @@ object PlaylistStore {
     // ------------------------------------------------------------------ Dateien je Playlist
 
     private fun key(url: String) = url.trim().hashCode()
-    private fun cacheFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".bin")
-    private fun gzFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u.gz")
+    internal fun cacheFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".bin")
+    internal fun gzFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u.gz")
     private fun rawFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u")
     private fun partFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".part")
     private fun infoFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".info")
@@ -859,7 +862,7 @@ object PlaylistStore {
                 throw e
             } catch (e: Exception) {
                 // Server unreachable: take the old state if there is one
-                val old = if (network) runCatching { loadExtra(c, url, false) }.getOrNull() else null
+                val old = (if (network) runCatching { loadExtra(c, url, false) }.getOrNull() else null) ?: staleExtra(c, url)
                 if (old == null) extraError = nameOf(url) + ": " + (if (e is ParseStop) MSG_TOO_BIG else PlaylistLogic.friendlyError(e))
                 old
             } catch (e: OutOfMemoryError) {
@@ -876,7 +879,9 @@ object PlaylistStore {
         if (!network) {
             val head = readHeader(c, u)
             // MR TV 2 (2.0.9): a cache from an older parser is parsed again from the saved whole list
-            if (head != null && (!head.stale || !gzFile(c, u).exists()) && (head.hidden == null || head.hidden == hidden)) {
+            // MR TV 2 (2.0.11): a stale cache is never served as current – without the whole list it is downloaded again
+            // (the stale copy is only the fallback when that fails, see [staleExtra])
+            if (head != null && !head.stale && (head.hidden == null || head.hidden == hidden)) {
                 readCache(c, u, hidden)?.let { if (it.items.isNotEmpty()) return Extra(it.items, it.epg, it.order) }
             }
             val gz = gzFile(c, u)
@@ -930,14 +935,16 @@ object PlaylistStore {
      * Load without network: from the cache if it matches the current language selection, otherwise from the compressed
      * gespeicherten ganzen Liste neu einlesen ([allowGz]).
      */
-    private suspend fun fromLocal(c: Context, u: String, allowGz: Boolean, ask: Boolean): Local {
+    private suspend fun fromLocal(c: Context, u: String, allowGz: Boolean, ask: Boolean, staleOk: Boolean = false): Local {
         val hidden = LangFilter.hidden
         val head = readHeader(c, u)
         if (head != null) {
             // Old version (whole list without language counts) with a very large file and no language selection: do not load everything into memory
             val legacyTooBig = head.hidden == null && hidden.isEmpty() && cacheFile(c, u).length() > budget()
             // MR TV 2 (2.0.9): a cache from an older parser (live channels filed as movies) is parsed again from the whole list
-            if (!legacyTooBig && (!head.stale || !gzFile(c, u).exists()) && (head.hidden == null || head.hidden == hidden)) {
+            // MR TV 2 (2.0.11): a stale cache (e.g. a 2.0.9 cache without the adult channels) is never served as OK – without
+            // the whole list the caller downloads and parses everything again; [staleOk] = only as fallback after a failed download
+            if (!legacyTooBig && (!head.stale || staleOk) && (head.hidden == null || head.hidden == hidden)) {
                 val cached = readCache(c, u, hidden)
                 if (cached != null && cached.counts.isNotEmpty()) {
                     show(c, u, cached.items, cached.epg, cached.order, cached.counts, cached.bytes, hidden)
@@ -1053,9 +1060,11 @@ object PlaylistStore {
                 if (cancelled()) { if (save) failPending(c, MSG_CANCEL); throw CancellationException("abgebrochen") }
                 val msg = if (e is ParseStop) MSG_TOO_BIG else PlaylistLogic.friendlyError(e)
                 if (e is ParseStop) askNext = true
-                if (rawChannels.isEmpty() || save) error = msg
+                // MR TV 2 (2.0.11): offline / download failed – an outdated stored copy beats a blank screen
+                val stale = !usedCache && rawChannels.isEmpty() && !save && staleFallback(c, u)
+                if ((rawChannels.isEmpty() || save) && !stale) error = msg
                 if (save) failPending(c, msg)
-                usedCache
+                usedCache || stale
             } catch (e: OutOfMemoryError) {
                 askNext = true
                 if (save) failPending(c, MSG_TOO_BIG)
@@ -1066,6 +1075,19 @@ object PlaylistStore {
         loading = false
         return ok
     }
+
+    /** MR TV 2 (2.0.11): show the stored (possibly outdated) list after a failed download. true = something is shown. */
+    private suspend fun staleFallback(c: Context, u: String): Boolean =
+        runCatching { fromLocal(c, u, allowGz = false, ask = false, staleOk = true) == Local.OK }
+            .onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+            .also { if (it) error = null }
+
+    /** MR TV 2 (2.0.11): an additional playlist's stored (possibly outdated) copy, when its download failed. */
+    private fun staleExtra(c: Context, u: String): Extra? = runCatching {
+        val head = readHeader(c, u) ?: return null
+        if (head.hidden != null && head.hidden != LangFilter.hidden) return null
+        readCache(c, u, LangFilter.hidden)?.takeIf { it.items.isNotEmpty() }?.let { Extra(it.items, it.epg, it.order) }
+    }.getOrNull()
 
     /** Newly added playlist loaded successfully: adopt it into the list and delete the remembered job. */
     private fun finishSave(c: Context, u: String) {
