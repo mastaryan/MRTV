@@ -71,14 +71,13 @@ object PayInfo {
     const val ASSET = "mrtv2-pay.json"
     private const val CACHE = "mrtv2-pay.json"
 
-    /** [qr] = link encoded as QR on the TV (null = show [big] instead, e.g. the Zelle phone number). */
+    /** [qr] = link encoded as QR on the TV (null = show [big] instead, e.g. a plain number). */
     class Option(val id: String, val name: String, val label: String, val qr: String?, val big: String?, val color: Long)
     class Info(val version: Int, val options: List<Option>, val warning: String, val hint: String)
 
     val DEFAULT = Info(1, listOf(
         Option("cashapp", "Cash App", "Cash App \$ApexKingDigital", "https://cash.app/\$ApexKingDigital", null, 0xFF00D64F),
-        Option("venmo", "Venmo", "Venmo", "https://venmo.com/code?user_id=2750865173643264152&created=1794338203", null, 0xFF008CFF),
-        Option("zelle", "Zelle", "Zelle 606-657-1545", null, "606-657-1545", 0xFF6D1ED4)
+        Option("venmo", "Venmo", "Venmo", "https://venmo.com/code?user_id=2750865173643264152&created=1794338203", null, 0xFF008CFF)
     ), RenewLogic.WARNING, RenewLogic.HINT)
 
     @Volatile var info: Info = DEFAULT

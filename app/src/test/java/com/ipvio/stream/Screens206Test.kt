@@ -124,7 +124,7 @@ class Screens206Test {
         MobilePrefs.mobile = false
         scaled { RenewPopup(1794675600L) {} }   // 11/14/2026
         pass(600)
-        assertTrue(has("OK, watch TV")); assertTrue(has("606-657-1545")); assertTrue(has("Cash App \$ApexKingDigital"))
+        assertTrue(has("OK, watch TV")); assertTrue(has("Cash App \$ApexKingDigital"))
         shot("renewal-popup-tv")
     }
 

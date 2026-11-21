@@ -43,7 +43,7 @@ private val RenewRed = Color(0xFFE53935)
 private val CardBg = Color(0xFF17191C)
 private val CardLine = Color(0xFF2A2E34)
 
-/** The payment tiles: QR codes made in the app from the links (Cash App, Venmo), Zelle as a big number. */
+/** The payment tiles: QR codes made in the app from the links (Cash App, Venmo); a plain number if an option has no link. */
 @Composable
 fun PayTiles(info: PayInfo.Info = PayInfo.info, tile: Dp = 150.dp) {
     Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {

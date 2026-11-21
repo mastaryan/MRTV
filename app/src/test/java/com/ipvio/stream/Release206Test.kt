@@ -250,10 +250,9 @@ class Release206Test {
 
     @Test fun payInfo_bundledFile_matchesDefaults_andQrFits() {
         val p = PayInfo.parse(File("src/main/assets/mrtv2-pay.json").readText())!!
-        assertEquals(listOf("cashapp", "venmo", "zelle"), p.options.map { it.id })
+        assertEquals(listOf("cashapp", "venmo"), p.options.map { it.id })
         assertEquals("https://cash.app/\$ApexKingDigital", p.options[0].qr)
         assertEquals("https://venmo.com/code?user_id=2750865173643264152&created=1794338203", p.options[1].qr)
-        assertNull(p.options[2].qr); assertEquals("606-657-1545", p.options[2].big)
         assertEquals(PayInfo.DEFAULT.options.map { it.qr }, p.options.map { it.qr })
         assertTrue(p.warning.contains("Never write \"TV\""))
         for (o in p.options) o.qr?.let { assertNotNull("QR for $it", QrCode.encode(it)) }
