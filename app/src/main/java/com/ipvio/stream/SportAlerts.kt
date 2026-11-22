@@ -180,6 +180,22 @@ object SportAlerts {
 
     private class Snap(val state: Int, val h: Int?, val a: Int?)
 
+    /**
+     * Scoreboards to poll: leagues of per-league favorite teams, pinned games, and (only if old name-only
+     * favorites exist) every enabled team league. At most two downloads at once stay in [SportData.fetch].
+     */
+    internal fun alertLeagues(): List<SportData.League> {
+        val fromPins = pinned.mapNotNull { SportData.league(it.substringBefore('|')) }
+        val scopedPaths = SportFavs.scoped.map { SportFavLogic.pathOf(it) }.toSet()
+        val fromScoped = SportData.LEAGUES.filter { it.path in scopedPaths }
+        val enabled = try { SportLeagues.enabled() } catch (_: Throwable) { SportData.LEAGUES }
+        return if (SportFavs.keys.isNotEmpty()) {
+            (enabled.filter { it.kind == SportData.KIND_TEAM } + fromPins).distinct()
+        } else {
+            (fromScoped + fromPins).distinct()
+        }
+    }
+
     /** Runs for the whole app session (started from the app scaffold). */
     suspend fun run(c: Context) {
         init(c)
@@ -193,9 +209,8 @@ object SportAlerts {
                 if ((enabled || miniOn) && (!SportFavs.isEmpty() || pinned.isNotEmpty())) {
                     val ymd = SportData.ymd(0, General.zone())
                     val favOn = !SportFavs.isEmpty()
-                    // Leagues of your teams plus the leagues of the games picked by hand
-                    val leagues = ((if (favOn) SportData.LEAGUES.filter { it.kind == SportData.KIND_TEAM } else emptyList()) +
-                        pinned.mapNotNull { SportData.league(it.substringBefore('|')) }).distinct()
+                    // Only leagues that matter for alerts (favorite-team leagues + pinned games), never every ESPN league.
+                    val leagues = alertLeagues()
                     val games = leagues.flatMap { l -> SportData.fetch(l, ymd) }.distinctBy { it.key }
                         .filter { (favOn && SportFavs.isFavGame(it)) || it.key in pinned }
                     val now = System.currentTimeMillis() / 1000

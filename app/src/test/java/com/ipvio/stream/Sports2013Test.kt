@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.File
 
-/** MR TV 2 (2.0.13): Fire TV Sports — stream-parse leaders, per-load errors, pause during playback. */
+/** MR TV 2 (2.0.13 / 2.0.14): Fire TV Sports — per-load errors, pause during playback; leaders are not downloaded. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class Sports2013Test {
@@ -31,30 +31,14 @@ class Sports2013Test {
         AppNav.streamPlaying = false
     }
 
-    @Test fun nflAndCfbKeepLeaders() {
-        assertTrue(nfl.leaders)
-        assertTrue(cfb.leaders)
+    @Test fun nflAndCfbKeepPaths() {
         assertEquals("football/nfl", nfl.path)
         assertEquals("football/college-football", cfb.path)
     }
 
-    @Test fun streamLeadersKeepsTop25AndSkipsBulk() {
-        val junk = "x".repeat(200_000)
-        val rows = (1..30).joinToString(",") { i ->
-            """{"value":$i.0,"displayValue":"$i yds","athlete":{"id":"$i","displayName":"Player $i","team":{"displayName":"Team $i","logo":"http://l/$i"}}}"""
-        }
-        val json = """{"junk":"$junk","stats":[{"name":"passingYards","displayName":"Passing Yards","ignored":"$junk","leaders":[$rows]}]}"""
-        val cats = SportLeadersParse.parse(json)
-        assertEquals(1, cats.size)
-        assertEquals("passingYards", cats[0].name)
-        assertEquals("Passing Yards", cats[0].title)
-        assertEquals(25, cats[0].leaders.size)
-        assertEquals("Player 1", cats[0].leaders.first().name)
-        assertEquals("1", cats[0].leaders.first().value)
-        assertEquals("Team 1", cats[0].leaders.first().team)
-        assertEquals("http://l/1", cats[0].leaders.first().teamLogo)
-        assertEquals("Player 25", cats[0].leaders.last().name)
-        assertEquals(30, """"displayName":"Player """.toRegex().findAll(json).count())
+    @Test fun leadersAreNotDownloaded() = kotlinx.coroutines.runBlocking {
+        assertTrue(SportLeaders.fetch(nfl).isEmpty())
+        assertTrue(SportLeaders.fetch(cfb).isEmpty())
     }
 
     @Test fun failedLeagueShowsErrorEvenIfAnotherLeagueReturnsEmpty() {

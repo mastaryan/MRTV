@@ -81,7 +81,7 @@ object SportFeed {
 
 /** What the tabs and pages of the hub need: page stack, channels, play, change tab. */
 class HubCtx(val nav: HubNav, val live: List<Item>, private val onPlay: (Item, List<Item>) -> Unit, val goTab: (Int, String?) -> Unit) {
-    fun chans(g: SportData.Game): List<Item> = SportWatch.channels(g, live)
+    fun chans(g: SportData.Game): List<Item> = SportWatch.channelsCached(g, live)
     /** Remember the open pages (Match Center, Watch Live …): Back from the player returns to exactly there. */
     fun play(ch: Item, list: List<Item>) { HubMemory.keep = nav.stack.toList(); nav.clear(); onPlay(ch, list) }
     /** Watch Live: start the best channel directly, otherwise show the Watch Live page (assign by hand). */
@@ -124,6 +124,9 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     val hub = remember(live, nav) {
         HubCtx(nav, live, onPlay) { t, s -> tab = t; HubMemory.tab = t; if (s != null || t == 1) { sport = s; HubMemory.sport = s } }
     }
+    // Rows only look up a precomputed map; this fills it off the main thread (20,000+ channels must never be scanned while drawing).
+    @Suppress("UNUSED_VARIABLE") val matchVer = SportWatch.matchVersion
+    LaunchedEffect(live) { withContext(Dispatchers.Default) { SportWatch.prewarm(live) } }
 
     // Today's games of all active leagues, each league with its own refresh interval
     val leaguesKey = SportLeagues.off.joinToString("|")
@@ -161,6 +164,11 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
             SportWatch.setSlots(s.first + s.second)
             delay(60_000)
         }
+    }
+    LaunchedEffect(live, feed.games, SportWatch.version) {
+        val games = feed.games
+        if (games.isEmpty() && live.isEmpty()) return@LaunchedEffect
+        withContext(Dispatchers.Default) { SportWatch.matchAll(current(games), live) }
     }
 
     val setSport: (String?) -> Unit = { sport = it; HubMemory.sport = it }
@@ -271,8 +279,9 @@ private fun buildOverview(raw: List<SportData.Game>, hub: HubCtx, sport: String?
 private fun HubOverview(feed: SportFeed.State, hub: HubCtx, sport: String?, onRetry: () -> Unit) {
     val ctx = LocalContext.current
     // 2.0.6: the side rail filters the whole overview (featured game, live, upcoming, results, leagues)
-    val model by produceState<HubOverviewModel?>(null, feed.games, sport) {
-        value = withContext(Dispatchers.Default) { buildOverview(SportRailLogic.filter(current(feed.games), sport), hub, sport) }
+    var model by remember { mutableStateOf<HubOverviewModel?>(null) }
+    LaunchedEffect(feed.games, sport, SportWatch.matchVersion) {
+        model = withContext(Dispatchers.Default) { buildOverview(SportRailLogic.filter(current(feed.games), sport), hub, sport) }
     }
     val m = model
     if (m == null) { HubLoading("Lade Spiele …"); return }
@@ -414,6 +423,7 @@ private fun HubSchedule(hub: HubCtx, sport: String?, onSport: (String?) -> Unit)
         SportFeed.put(r)
         value = r
     }
+    EnsureMatched(games, hub.live)
     val list = current(games.orEmpty())
     val shown = SportRailLogic.filter(list, sport).sortedWith(compareBy({ popularity(it) }, { it.groupName }, { it.start }))
     SportRailFrame(SportRailLogic.entries(), sport, if (games == null) null else SportRailLogic.counts(list), onSport) {
@@ -443,3 +453,13 @@ private fun DateStrip(day: Int, onDay: (Int) -> Unit) {
         items(SportRailLogic.DAYS.toList(), key = { it }) { d -> FilterPill(SportRailLogic.dayLabel(d, tz), d == day, Modifier.trackFocus(), raw = true) { onDay(d) } }
     }
 }
+
+/** Fill the per-game channel cache off the main thread; composition only reads [SportWatch.channelsCached]. */
+@Composable
+internal fun EnsureMatched(games: List<SportData.Game>?, live: List<Item>) {
+    LaunchedEffect(games, live, SportWatch.version) {
+        if (games.isNullOrEmpty()) return@LaunchedEffect
+        withContext(Dispatchers.Default) { SportWatch.matchAll(games, live) }
+    }
+}
+

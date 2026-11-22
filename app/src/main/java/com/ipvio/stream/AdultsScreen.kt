@@ -60,9 +60,9 @@ object AdultsLogic {
     fun keepDespiteIgnore(item: Item, hideAdult: Boolean, pinSet: Boolean): Boolean =
         parentalAllows(hideAdult, pinSet) && AdultContent.isAdult(item)
 
-    fun hasAdults(items: List<Item>): Boolean = items.any { AdultContent.isAdult(it) }
-    fun hasAdultLive(items: List<Item>): Boolean = items.any { it.kind == Kind.LIVE && AdultContent.isAdult(it) }
-    fun adultLive(items: List<Item>): List<Item> = items.filter { it.kind == Kind.LIVE && AdultContent.isAdult(it) }
+    fun hasAdults(items: List<Item>): Boolean = AdultContent.hasAdults(items)
+    fun hasAdultLive(items: List<Item>): Boolean = AdultContent.hasAdultLive(items)
+    fun adultLive(items: List<Item>): List<Item> = AdultContent.adultLive(items)
 
     /** Count / list for the Adults row: use the shown list, or the unfiltered list when Hide has removed them. */
     fun adultLiveForNav(shown: List<Item>, unfiltered: List<Item>): List<Item> {

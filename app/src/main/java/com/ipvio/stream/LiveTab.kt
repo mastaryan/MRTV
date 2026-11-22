@@ -152,16 +152,26 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // Country sections: United States first, the rest A–Z, Adults last. A section with one category is a single row with
     // its flag; bigger ones get a header row (flag, country, channel count) that opens or closes them.
     val hiddenNow = HiddenCats.list.toSet()
-    val sections = remember(groups, genres, catVer, hiddenNow, favCats) {
-        val visible = groups.filterKeys { it !in favCats && it !in hiddenNow }.mapValues { (_, l) ->
-            l.filter { !AdultContent.isAdult(it) }
+    // One adult-live list per playlist: reused for the Adults row, its count, the selected list, and show/hide.
+    // Category moves must not walk the 20,000-channel list again.
+    val adultLiveList = remember(liveShown, live, catVer) {
+        AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels())
+    }
+    val adultIds = remember(live, catVer) { AdultContent.idsOf(if (live.isEmpty()) PlaylistStore.unfilteredChannels() else live) }
+    val sections = remember(groups, genres, catVer, hiddenNow, favCats, adultIds) {
+        val visible = groups.filterKeys { it !in favCats && it !in hiddenNow }.mapValues { (g, l) ->
+            val sample = l.firstOrNull()
+            when {
+                sample == null -> l
+                AdultContent.isAdultGroup(sample.kind, g) -> emptyList()
+                adultIds.isEmpty() -> l
+                else -> l.filter { it.id !in adultIds }
+            }
         }.filterValues { it.isNotEmpty() }
         LiveCats.sections(visible, genres)
     }
     var expanded by remember { mutableStateOf(LiveCatsUi.initialExpanded(sections, sel)) }
-    val showAdultCat = AdultsLogic.showLiveRow(
-        AdultsLogic.hasAdultLive(live) || AdultsLogic.hasAdultLive(PlaylistStore.unfilteredChannels())
-    )
+    val showAdultCat = AdultsLogic.showLiveRow(adultLiveList.isNotEmpty())
     val names = LiveNavKeys.categoryKeys(
         showPlaylistPicker = PlaylistStore.lists.size > 1,
         localsOn = localsOn,
@@ -219,7 +229,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         sel == LocalsKeys.PICKER -> emptyList()
         market != null -> marketList
         sel == "ALL" -> liveVis
-        sel == AdultsLogic.KEY -> AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels())
+        sel == AdultsLogic.KEY -> adultLiveList
         sel == "SEARCH" -> searchRes
         sel == "HOME" -> emptyList()
         LiveCats.isVirtualKey(sel) -> genres[sel].orEmpty()
@@ -400,7 +410,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         return@itemsIndexed
                     }
                     if (n == AdultsLogic.KEY) {
-                        val adultList = AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels())
+                        val adultList = adultLiveList
                         fun openAdults() {
                             AdultGate.request { sel = AdultsLogic.KEY; opened() }
                         }
@@ -537,7 +547,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     val count = when {
                         n == FAV_CAT -> favs.size
                         n == "ALL" -> liveVis.size
-                        n == AdultsLogic.KEY -> AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels()).size
+                        n == AdultsLogic.KEY -> adultLiveList.size
                         n == "HOME" -> 0
                         n == "REC" -> recs.size
                         LiveCats.isVirtualKey(n) -> genres[n]?.size ?: 0

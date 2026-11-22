@@ -98,46 +98,175 @@ object SportStandings {
         else -> listOf("wins" to "S", "losses" to "N", "ties" to "U", "winPercent" to "PCT", "pointDifferential" to "TD")
     }
 
-    private fun statOf(st: JSONArray?, name: String): String? {
-        if (st == null) return null
-        for (i in 0 until st.length()) {
-            val s = st.optJSONObject(i) ?: continue
-            if (s.optString("name") == name || s.optString("type") == name) return s.optString("displayValue").ifBlank { null }
-        }
-        return null
-    }
 
-    fun parse(json: String, l: SportData.League): List<Group> {
-        val o = JSONObject(json)
-        val nodes = ArrayList<Pair<String, JSONArray>>()
-        for (c in J.objs(o.optJSONArray("children"))) {
-            c.optJSONObject("standings")?.optJSONArray("entries")?.let { nodes.add(c.optString("name") to it) }
-            // Some leagues have one more level (conference → division)
-            for (cc in J.objs(c.optJSONArray("children"))) cc.optJSONObject("standings")?.optJSONArray("entries")?.let { nodes.add(cc.optString("name") to it) }
-        }
-        if (nodes.isEmpty()) o.optJSONObject("standings")?.optJSONArray("entries")?.let { nodes.add("" to it) }
-        val want = wanted(l.path)
-        return nodes.map { (gname, es) ->
-            val raw = J.objs(es)
-            val cols = want.filter { w -> raw.any { statOf(it.optJSONArray("stats"), w.first) != null } }
-            val rows = raw.map { e ->
-                val t = e.optJSONObject("team")
-                val a = e.optJSONObject("athlete")
-                val team = if (t != null) {
-                    val name = t.optString("displayName")
-                    SportData.Team(name, t.optString("shortDisplayName").ifBlank { name }, t.optString("abbreviation"), J.logo(t), null, false,
-                        null, t.optString("color").takeIf { it.isNotBlank() }, t.optString("id"))
-                } else {
-                    val name = a?.optString("displayName").orEmpty()
-                    SportData.Team(name, name, a?.optString("abbreviation").orEmpty(), a?.optJSONObject("flag")?.optString("href")?.takeIf { it.isNotBlank() }, null, false,
-                        null, null, a?.optString("id").orEmpty())
+    fun parse(json: String, l: SportData.League): List<Group> =
+        SportHttp.jsonReader(json).use { parseReader(it, l) }
+
+    internal fun parseReader(r: android.util.JsonReader, l: SportData.League): List<Group> {
+        r.isLenient = true
+        val nodes = ArrayList<Pair<String, List<Entry>>>()
+        if (r.peek() == android.util.JsonToken.NULL) { r.nextNull(); return emptyList() }
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "children" -> {
+                    r.beginArray()
+                    while (r.hasNext()) readChild(r, nodes)
+                    r.endArray()
                 }
-                val st = e.optJSONArray("stats")
-                Row(team, statOf(st, "rank") ?: statOf(st, "playoffSeed") ?: "", cols.map { statOf(st, it.first) ?: "–" })
+                "standings" -> nodes.add("" to readStandings(r))
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+        val want = wanted(l.path)
+        return nodes.map { (gname, raw) ->
+            val cols = want.filter { w -> raw.any { it.stat(w.first) != null } }
+            val rows = raw.map { e ->
+                Row(e.team, e.stat("rank") ?: e.stat("playoffSeed") ?: "", cols.map { e.stat(it.first) ?: "–" })
             }.filter { it.team.name.isNotBlank() }
             val ordered = if (rows.all { it.rank.toIntOrNull() != null }) rows.sortedBy { it.rank.toInt() } else rows
-            Group(gname, cols.map { it.second }, ordered.mapIndexed { i, r -> Row(r.team, if (r.rank.isBlank()) (i + 1).toString() else r.rank, r.cells) })
+            Group(gname, cols.map { it.second }, ordered.mapIndexed { i, row -> Row(row.team, if (row.rank.isBlank()) (i + 1).toString() else row.rank, row.cells) })
         }.filter { it.rows.isNotEmpty() }
+    }
+
+    private class Entry(val team: SportData.Team, val stats: List<Pair<String, String>>) {
+        fun stat(name: String): String? = stats.firstOrNull { it.first == name }?.second
+    }
+
+    private fun readChild(r: android.util.JsonReader, nodes: ArrayList<Pair<String, List<Entry>>>) {
+        var name = ""
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "name" -> name = nextStr(r)
+                "standings" -> nodes.add(name to readStandings(r))
+                "children" -> {
+                    r.beginArray()
+                    while (r.hasNext()) readChild(r, nodes)
+                    r.endArray()
+                }
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+    }
+
+    private fun readStandings(r: android.util.JsonReader): List<Entry> {
+        val out = ArrayList<Entry>()
+        if (r.peek() == android.util.JsonToken.NULL) { r.nextNull(); return out }
+        r.beginObject()
+        while (r.hasNext()) {
+            if (r.nextName() == "entries") {
+                r.beginArray()
+                while (r.hasNext()) readEntry(r)?.let { out.add(it) }
+                r.endArray()
+            } else r.skipValue()
+        }
+        r.endObject()
+        return out
+    }
+
+    private fun readEntry(r: android.util.JsonReader): Entry? {
+        var team: SportData.Team? = null
+        val stats = ArrayList<Pair<String, String>>()
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "team" -> team = readTeam(r)
+                "athlete" -> if (team == null) team = readAthlete(r) else r.skipValue()
+                "stats" -> {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        var n = ""; var typ = ""; var dv = ""
+                        r.beginObject()
+                        while (r.hasNext()) {
+                            when (r.nextName()) {
+                                "name" -> n = nextStr(r)
+                                "type" -> typ = nextStr(r)
+                                "displayValue" -> dv = nextStr(r)
+                                else -> r.skipValue()
+                            }
+                        }
+                        r.endObject()
+                        val key = n.ifBlank { typ }
+                        if (key.isNotBlank() && dv.isNotBlank()) {
+                            stats.add(key to dv)
+                            if (typ.isNotBlank() && typ != key) stats.add(typ to dv)
+                        }
+                    }
+                    r.endArray()
+                }
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+        return team?.let { Entry(it, stats) }
+    }
+
+    private fun readTeam(r: android.util.JsonReader): SportData.Team {
+        var id = ""; var display = ""; var short = ""; var abbr = ""; var logo: String? = null; var color: String? = null
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "id" -> id = nextStr(r)
+                "displayName" -> display = nextStr(r)
+                "shortDisplayName" -> short = nextStr(r)
+                "abbreviation" -> abbr = nextStr(r)
+                "color" -> color = nextStr(r).ifBlank { null }
+                "logo" -> logo = nextStr(r).ifBlank { logo }
+                "logos" -> if (logo.isNullOrBlank()) logo = firstHref(r) else r.skipValue()
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+        val name = display
+        return SportData.Team(name, short.ifBlank { name }, abbr, logo, null, false, null, color, id)
+    }
+
+    private fun readAthlete(r: android.util.JsonReader): SportData.Team {
+        var id = ""; var name = ""; var abbr = ""; var flag: String? = null
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "id" -> id = nextStr(r)
+                "displayName" -> name = nextStr(r)
+                "abbreviation" -> abbr = nextStr(r)
+                "flag" -> if (r.peek() == android.util.JsonToken.NULL) r.nextNull() else {
+                    r.beginObject()
+                    while (r.hasNext()) { if (r.nextName() == "href") flag = nextStr(r).ifBlank { flag } else r.skipValue() }
+                    r.endObject()
+                }
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+        return SportData.Team(name, name, abbr, flag, null, false, null, null, id)
+    }
+
+    private fun nextStr(r: android.util.JsonReader): String = when (r.peek()) {
+        android.util.JsonToken.NULL -> { r.nextNull(); "" }
+        android.util.JsonToken.STRING -> r.nextString()
+        android.util.JsonToken.NUMBER -> r.nextDouble().let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() }
+        android.util.JsonToken.BOOLEAN -> r.nextBoolean().toString()
+        else -> { r.skipValue(); "" }
+    }
+
+    private fun firstHref(r: android.util.JsonReader): String? {
+        if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) { r.skipValue(); return null }
+        var href: String? = null
+        r.beginArray()
+        while (r.hasNext()) {
+            if (href != null) { r.skipValue(); continue }
+            if (r.peek() != android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+            r.beginObject()
+            while (r.hasNext()) {
+                if (r.nextName() == "href" && href == null) href = nextStr(r).ifBlank { null } else r.skipValue()
+            }
+            r.endObject()
+        }
+        r.endArray()
+        return href
     }
 
     suspend fun fetch(l: SportData.League): List<Group> = withContext(Dispatchers.IO) {
@@ -146,20 +275,19 @@ object SportStandings {
         val hit = synchronized(cache) { cache[l.path] }
         if (hit != null && now - hit.first < 300_000) return@withContext hit.second
         SportHttp.awaitPlayback()
-        val o = try {
+        val g = try {
             val req = Request.Builder().url("https://site.api.espn.com/apis/v2/sports/${l.path}/standings").header("User-Agent", "MRTV2").build()
             Net.withTimeouts(8, 12).newCall(req).execute().use { r ->
                 if (!r.isSuccessful) null else r.body?.let { body ->
                     SportHttp.background {
                         android.util.JsonReader(java.io.InputStreamReader(SportHttp.throttled(body.byteStream()), java.nio.charset.StandardCharsets.UTF_8)).use { jr ->
                             jr.isLenient = true
-                            (SportHttp.readValue(jr) as? org.json.JSONObject)?.toString()
+                            parseReader(jr, l)
                         }
                     }
                 }
             }
         } catch (_: PlaybackAbortException) { null } catch (_: Throwable) { null } ?: return@withContext hit?.second ?: emptyList()
-        val g = try { parse(o, l) } catch (_: Exception) { emptyList() }
         synchronized(cache) { cache[l.path] = now to g }
         g
     }
@@ -170,46 +298,10 @@ object SportLeaders {
     class Leader(val name: String, val id: String, val team: String, val teamLogo: String?, val value: String, val detail: String)
     class Category(val name: String, val title: String, val leaders: List<Leader>)
 
-    private val cache = HashMap<String, Pair<Long, List<Category>>>()
-    private val gate = kotlinx.coroutines.sync.Semaphore(1)
+    internal fun resetCacheForTest() { }
 
-    internal fun resetCacheForTest() { synchronized(cache) { cache.clear() } }
-
-    suspend fun fetch(l: SportData.League): List<Category> = withContext(Dispatchers.IO) {
-        if (l.kind != SportData.KIND_TEAM || !l.leaders) return@withContext emptyList()
-        val now = System.currentTimeMillis()
-        val hit = synchronized(cache) { cache[l.path] }
-        if (hit != null && now - hit.first < SportHttp.CACHE_LEADERS_MS) return@withContext hit.second
-        gate.withPermit {
-            downloadLeaders(l, hit)
-        }
-    }
-
-    private fun downloadLeaders(l: SportData.League, hit: Pair<Long, List<Category>>?): List<Category> {
-        while (true) {
-            SportHttp.awaitPlayback()
-            val parsed: List<Category>? = try {
-                val req = Request.Builder().url("https://site.api.espn.com/apis/site/v2/sports/${l.path}/statistics").header("User-Agent", "MRTV2").build()
-                Net.withTimeouts(8, 60).newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null
-                    else {
-                        val body = resp.body ?: return@use null
-                        SportHttp.background {
-                            SportHttp.jsonReader(body.byteStream()).use { jr -> SportLeadersParse.parse(jr) }
-                        }
-                    }
-                }
-            } catch (_: PlaybackAbortException) {
-                continue
-            } catch (_: Throwable) {
-                return hit?.second ?: emptyList()
-            }
-            if (parsed == null) return hit?.second ?: emptyList()
-            synchronized(cache) { cache[l.path] = System.currentTimeMillis() to parsed }
-            return parsed
-        }
-    }
-
+    /** League-wide ESPN "statistics" files are 12–28 MB and are no longer downloaded. */
+    suspend fun fetch(l: SportData.League): List<Category> = emptyList()
 }
 
 /** Team data: record, position, games (last and next), roster and team statistics from the ESPN team endpoints. */
@@ -541,6 +633,7 @@ internal fun HubFavorites(feed: SportFeed.State, hub: HubCtx) {
         }
         value = out.filter { SportHubFavs.isFavGame(it) }.distinctBy { it.key }
     }
+    EnsureMatched(around, hub.live)
     if (SportHubFavs.isEmpty()) {
         HubEmpty(AIcon.StarOutline, "Noch keine Favoriten", "Merke dir Teams, Wettbewerbe, Spieler oder Sportarten. Sie erscheinen hier mit ihren Spielen.", "Sport entdecken",
             Modifier) { hub.goTab(3, null) }
@@ -624,17 +717,12 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
     val ctx = LocalContext.current
     SportHubFavs.init(ctx)
     val team = l.kind == SportData.KIND_TEAM
-    val soccer = l.path.startsWith("soccer/")
     val standings by produceState<List<SportStandings.Group>?>(null, l.path) { value = SportStandings.fetch(l) }
-    val leaders by produceState<List<SportLeaders.Category>?>(null, l.path) { value = SportLeaders.fetch(l) }
     var tab by remember { mutableStateOf("Übersicht") }
-    val topTitle = if (soccer) "Torjäger" else "Topspieler"
     val tabs = ArrayList<String>().apply {
         add("Übersicht")
         if (standings?.isNotEmpty() == true) add("Tabelle")
         add("Spielplan"); add("Ergebnisse")
-        if (leaders?.isNotEmpty() == true) add(topTitle)
-        if ((leaders?.size ?: 0) > 1) add("Statistik")
     }
     val cur = if (tab in tabs) tab else "Übersicht"
     // Fixtures and results: team leagues day by day (7 days), event sports from the current events
@@ -646,6 +734,7 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
             window.map { d -> async { SportData.fetch(l, SportData.ymd(d, General.zone()), if (d == 0) 40_000 else 300_000) } }.awaitAll()
         }.flatten().distinctBy { it.key } else SportData.fetchCurrent(l)
     }
+    EnsureMatched(games, hub.live)
     val first = remember { FocusRequester() }
     val fav = SportHubFavs.leagues.contains(l.path)
     HubPageFrame(l.name, Lang.tr(SportData.sportLabel(l.sport)), { hub.nav.pop() }, first) {
@@ -661,8 +750,6 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
                 "Tabelle" -> standings.orEmpty().forEach { standingsItems(it, null, onTeam) }
                 "Spielplan" -> gameList(games, hub, upcoming = true)
                 "Ergebnisse" -> gameList(games, hub, upcoming = false)
-                topTitle -> leaders.orEmpty().firstOrNull()?.let { leaderItems(it, l, hub, 25) }
-                "Statistik" -> leaders.orEmpty().drop(1).forEach { leaderItems(it, l, hub, 10) }
                 else -> {
                     val today = games.orEmpty().sortedBy { it.start }
                     item(key = "tt") { HubSectionTitle(if (team) "Heute" else "Aktuell") }
@@ -672,13 +759,6 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
                     standings.orEmpty().firstOrNull()?.let { grp ->
                         item(key = "st") { HubSectionTitle("Tabelle", action = "Alle zeigen") { tab = "Tabelle" } }
                         standingsItems(SportStandings.Group(grp.name, grp.cols, grp.rows.take(5)), null, onTeam)
-                    }
-                    when {
-                        leaders == null && l.kind == SportData.KIND_TEAM && l.leaders -> item(key = "ll") { HubLoading("Lade Topspieler …") }
-                        else -> leaders.orEmpty().firstOrNull()?.let { c ->
-                            item(key = "lt") { HubSectionTitle(topTitle, action = "Alle zeigen") { tab = topTitle } }
-                            leaderItems(c, l, hub, 3)
-                        }
                     }
                 }
             }
@@ -695,22 +775,6 @@ private fun LazyListScope.gameList(games: List<SportData.Game>?, hub: HubCtx, up
         val d = dayLabel(g.start)
         if (d != lastDay) { lastDay = d; item(key = "d$d") { Text(raw = true, text = d, color = Accent2, fontSize = spx(16), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = dpx(12), top = dpx(10))) } }
         item(key = "g" + g.key) { MatchRow(g, hub.chans(g).isNotEmpty(), timeFirst = true) { hub.open(g) } }
-    }
-}
-
-private fun LazyListScope.leaderItems(c: SportLeaders.Category, l: SportData.League, hub: HubCtx, max: Int) {
-    item(key = "c" + c.name) { Text(raw = true, text = c.title, color = Accent2, fontSize = spx(16), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = dpx(12), top = dpx(10))) }
-    val list = c.leaders.take(max)
-    items(list.size) { i ->
-        val x = list[i]
-        FRow({ if (x.id.isNotBlank()) hub.nav.open(HubPage.Player(l, x.id, x.name)) }) {
-            Text(raw = true, text = "${i + 1}", color = Muted, fontSize = spx(15), fontWeight = FontWeight.Bold, modifier = Modifier.width(dpx(36)))
-            Text(raw = true, text = x.name, color = Tok.TextHi, fontSize = spx(16), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
-            TeamLogo(x.teamLogo, "", dpx(24))
-            Text(raw = true, text = x.team, color = Muted, fontSize = spx(15), modifier = Modifier.width(dpx(220)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(raw = true, text = x.detail, color = Muted, fontSize = spx(14), modifier = Modifier.width(dpx(260)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(raw = true, text = x.value, color = Accent2, fontSize = spx(18), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.End, modifier = Modifier.width(dpx(60)))
-        }
     }
 }
 

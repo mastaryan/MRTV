@@ -127,7 +127,7 @@ object Parental {
         return true
     }
 
-    fun filter(list: List<Item>): List<Item> = list.filterNot { ParentalLogic.isAdult(it.group, it.title) }
+    fun filter(list: List<Item>): List<Item> = AdultContent.stripKeyword(list)
 }
 
 /**
@@ -138,7 +138,68 @@ object Parental {
  * in their Adults category.
  */
 object AdultContent {
-    fun isAdult(i: Item): Boolean = adultGroup(i.kind, i.group) || ParentalLogic.isAdult(i.group, i.title)
+    private val groupCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    @Volatile private var groupVer = -1
+    @Volatile private var indexSrc: List<Item>? = null
+    @Volatile private var indexVer = -1
+    @Volatile private var adultIds: Set<String> = emptySet()
+    @Volatile private var keywordIds: Set<String> = emptySet()
+    @Volatile private var knownIds: Set<String> = emptySet()
+    @Volatile private var adultLiveList: List<Item> = emptyList()
+    @Volatile private var hasAdultLiveFlag = false
+    @Volatile private var hasAdultsFlag = false
+
+    internal fun resetForTest() {
+        groupCache.clear(); groupVer = -1
+        indexSrc = null; indexVer = -1
+        adultIds = emptySet(); keywordIds = emptySet(); knownIds = emptySet()
+        adultLiveList = emptyList(); hasAdultLiveFlag = false; hasAdultsFlag = false
+        stripFor = null; idsFor = null
+    }
+
+    private fun bumpGroupsIfNeeded() {
+        val v = LiveCats.version
+        if (groupVer != v) {
+            groupCache.clear()
+            groupVer = v
+            if (indexVer != v) indexSrc = null
+        }
+    }
+
+    /** Classify the whole playlist once (background). Later [isAdult] / Hide / Live TV are map lookups. */
+    fun index(list: List<Item>) {
+        bumpGroupsIfNeeded()
+        val v = LiveCats.version
+        synchronized(this) { if (indexSrc === list && indexVer == v) return }
+        val full = HashSet<String>()
+        val kw = HashSet<String>()
+        val known = HashSet<String>(list.size)
+        val live = ArrayList<Item>()
+        for (i in list) {
+            known.add(i.id)
+            val keyword = ParentalLogic.isAdult(i.group, i.title)
+            if (keyword) kw.add(i.id)
+            if (isAdultGroup(i.kind, i.group) || keyword) {
+                full.add(i.id)
+                if (i.kind == Kind.LIVE) live.add(i)
+            }
+        }
+        synchronized(this) {
+            indexSrc = list; indexVer = v
+            adultIds = full; keywordIds = kw; knownIds = known
+            adultLiveList = live
+            hasAdultLiveFlag = live.isNotEmpty()
+            hasAdultsFlag = full.isNotEmpty()
+            idsFor = list; idsVer = v; ids = full
+        }
+    }
+
+    fun isAdult(i: Item): Boolean {
+        bumpGroupsIfNeeded()
+        val src = indexSrc
+        if (src != null && indexVer == LiveCats.version && i.id in knownIds) return i.id in adultIds
+        return isAdultGroup(i.kind, i.group) || ParentalLogic.isAdult(i.group, i.title)
+    }
 
     /** Title only (e.g. "XX: …"): used when the language filter is about to drop an entry. */
     fun isAdultName(name: String): Boolean = ParentalLogic.isAdult("", name)
@@ -155,11 +216,49 @@ object AdultContent {
      * e.g. "FOR ADULTS", "VOD - ADULT +18")? The language filter never drops these categories, so the adult titles are
      * always loaded (their "XX" tag is no language anyone picks).
      */
-    fun isAdultGroup(kind: Kind, group: String): Boolean = adultGroup(kind, group) || ParentalLogic.isAdult(group, "")
+    fun isAdultGroup(kind: Kind, group: String): Boolean {
+        bumpGroupsIfNeeded()
+        return groupCache.getOrPut(kind.name + "|" + group) { adultGroup(kind, group) || ParentalLogic.isAdult(group, "") }
+    }
+
+    fun hasAdults(l: List<Item>): Boolean {
+        if (indexSrc === l && indexVer == LiveCats.version) return hasAdultsFlag
+        return l.any { isAdult(it) }
+    }
+
+    fun hasAdultLive(l: List<Item>): Boolean {
+        if (indexSrc === l && indexVer == LiveCats.version) return hasAdultLiveFlag
+        if (indexSrc != null && indexVer == LiveCats.version && knownIds.isNotEmpty()) {
+            val unknown = l.any { it.id !in knownIds }
+            if (!unknown) return l.any { it.kind == Kind.LIVE && it.id in adultIds }
+        }
+        return l.any { it.kind == Kind.LIVE && isAdult(it) }
+    }
+
+    fun adultLive(l: List<Item>): List<Item> {
+        if (indexSrc === l && indexVer == LiveCats.version) return adultLiveList
+        return l.filter { it.kind == Kind.LIVE && isAdult(it) }
+    }
 
     fun strip(l: List<Item>): List<Item> {
-        if (l.none { isAdult(it) }) return l
-        return l.filterNot { isAdult(it) }
+        if (l.isEmpty()) return l
+        if (indexSrc === l && indexVer == LiveCats.version) return if (!hasAdultsFlag) l else l.filterNot { it.id in adultIds }
+        var any = false
+        val out = ArrayList<Item>(l.size)
+        for (i in l) if (isAdult(i)) any = true else out.add(i)
+        return if (!any) l else out
+    }
+
+    /** Hide-adult uses only the keyword rules (same as the old [Parental.filter]), not the category table. */
+    fun stripKeyword(l: List<Item>): List<Item> {
+        if (l.isEmpty()) return l
+        if (indexSrc === l && indexVer == LiveCats.version) {
+            return if (keywordIds.isEmpty()) l else l.filterNot { it.id in keywordIds }
+        }
+        var any = false
+        val out = ArrayList<Item>(l.size)
+        for (i in l) if (ParentalLogic.isAdult(i.group, i.title)) any = true else out.add(i)
+        return if (!any) l else out
     }
 
     // the same list object back for the same input (search keeps its index; no regex over the list on every screen)
@@ -186,6 +285,7 @@ object AdultContent {
     private var idsVer = -1
     private var ids: Set<String> = emptySet()
     @Synchronized fun idsOf(l: List<Item>): Set<String> {
+        if (indexSrc === l && indexVer == LiveCats.version) return adultIds
         if (idsFor !== l || idsVer != LiveCats.version) {
             val s = HashSet<String>(); for (i in l) if (isAdult(i)) s.add(i.id)
             ids = s; idsFor = l; idsVer = LiveCats.version

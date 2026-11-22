@@ -6,10 +6,37 @@ package com.ipvio.stream
  * "USA CBS New York", "CBS (WCBS) New York").
  */
 object SportBroadcast {
+    /** Network key → channels, built once per playlist so rows never scan 20,000 names. */
+    @Volatile private var idxSig = 0
+    @Volatile private var byNet: Map<String, List<Item>> = emptyMap()
+
+    fun prewarm(live: List<Item>) { index(live) }
+
+    @Synchronized fun index(live: List<Item>): Map<String, List<Item>> {
+        val sig = System.identityHashCode(live) * 31 + live.size
+        if (sig == idxSig && byNet.isNotEmpty()) return byNet
+        val m = HashMap<String, ArrayList<Item>>()
+        for (ch in live) for (k in channelKeys(ch)) m.getOrPut(k) { ArrayList() }.add(ch)
+        byNet = m
+        idxSig = sig
+        return m
+    }
+
+    private fun hitsFor(want: Set<String>, live: List<Item>): List<Item> {
+        if (want.isEmpty()) return emptyList()
+        val idx = index(live)
+        val out = ArrayList<Item>()
+        val seen = HashSet<String>()
+        for (k in want) for (ch in idx[k].orEmpty()) if (seen.add(ch.id)) out.add(ch)
+        return out
+    }
+
     private val QUALITY = Regex("""\b(hd|fhd|uhd|sd|lq|hq|4k|8k|hevc|h265|1080p|720p)\b""", RegexOption.IGNORE_CASE)
     private val PREFIX = Regex("""^(sp|usa|us|na|uk|ca|en)\s*[-:|]\s*""", RegexOption.IGNORE_CASE)
     private val CALLSIGN = Regex("""\(([A-Za-z0-9]{3,5})\)""")
     private val TAG = Regex("""^\|\s*[A-Za-z]{2,4}\s*\|\s*""")
+    private val PUNCT = Regex("""[|/_,.:()+\-]+""")
+    private val SPACES = Regex("\\s+")
 
     /** Canonical key -> tokens that identify that network in a channel or broadcast name. */
     private val NETWORKS: List<Pair<String, Set<String>>> = listOf(
@@ -39,7 +66,7 @@ object SportBroadcast {
         t = PREFIX.replaceFirst(t, "").trim()
         t = CALLSIGN.replace(t, " ")
         t = QUALITY.replace(t, " ")
-        t = t.replace(Regex("""[|/_,.:()+\-]+"""), " ").replace(Regex("\\s+"), " ").trim()
+        t = PUNCT.replace(t, " ").let { SPACES.replace(it, " ") }.trim()
         return SportData.norm(t)
     }
 
@@ -73,9 +100,7 @@ object SportBroadcast {
      * are preferred when several affiliates match (My Locals).
      */
     fun channelsFor(tv: String, live: List<Item>, localHints: List<String> = emptyList()): List<Item> {
-        val want = broadcastKeys(tv)
-        if (want.isEmpty()) return emptyList()
-        val hits = live.filter { channelKeys(it).any { k -> k in want } }
+        val hits = hitsFor(broadcastKeys(tv), live)
         return preferLocal(hits, localHints)
     }
 
@@ -101,9 +126,7 @@ object SportBroadcast {
     }
 
     fun channelsForGame(league: String, tv: String, live: List<Item>, localHints: List<String> = emptyList()): List<Item> {
-        val want = extraNetworks(league, tv)
-        if (want.isEmpty()) return emptyList()
-        val hits = live.filter { channelKeys(it).any { k -> k in want } }
+        val hits = hitsFor(extraNetworks(league, tv), live)
         return preferLocal(hits, localHints)
     }
 }

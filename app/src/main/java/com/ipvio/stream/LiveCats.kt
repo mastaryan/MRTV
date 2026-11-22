@@ -119,7 +119,7 @@ object LiveCats {
     fun use(m: Model) { model = m; memo.clear(); version++ }
 
     fun current(): Model? = model
-    fun resetForTest() { model = null; memo.clear() }
+    fun resetForTest() { model = null; memo.clear(); looksAdultMemo.clear() }
 
     /**
      * Loads the bundled table and the cached download (the newer version wins), then refreshes from watchmrtv.com in
@@ -212,8 +212,10 @@ object LiveCats {
     private val adultRe = Regex("""\b(ADULTS?|XXX|FOR ADULTS)\b|\+18|18\+""", RegexOption.IGNORE_CASE)
     /** Group name looks like adult content even before the category table is loaded. */
     private val XX_TAG = Regex("""^\|\s*XX\s*\|""", RegexOption.IGNORE_CASE)
-    fun looksAdult(raw: String): Boolean =
+    private val looksAdultMemo = ConcurrentHashMap<String, Boolean>()
+    fun looksAdult(raw: String): Boolean = looksAdultMemo.getOrPut(raw) {
         adultRe.containsMatchIn(raw) || ParentalLogic.isAdult(raw, "") || XX_TAG.containsMatchIn(raw.trim())
+    }
     private val KEEP = setOf("TV", "HD", "FHD", "UHD", "SD", "PPV", "VIP", "HEVC", "4K", "8K", "DAZN", "ESPN", "NBA", "NFL", "NHL", "MLB", "MLS", "NCAA", "UFC", "WWE", "BBC", "ITV", "HBO", "MBC", "OSN")
 
     private fun niceLabel(m: Model, s: String): String {

@@ -33,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Watch Live: connects an ESPN event with the channels of your playlist. ESPN delivers no streams; the channel comes only from
@@ -83,8 +86,35 @@ object SportWatch {
         }
     }
 
-    /** Prepares the list of sports channels in the background (otherwise the first opening of the hub filters all channels on the main thread). */
-    fun prewarm(live: List<Item>) { sportChannels(live) }
+    /**
+     * Prepares sports-channel list and the TV-network index (otherwise the first Sports row
+     * would scan the whole playlist on the main thread).
+     */
+    fun prewarm(live: List<Item>) {
+        sportChannels(live)
+        SportBroadcast.prewarm(live)
+    }
+
+    /** Bumps when [matchAll] fills the per-game cache, so rows can recompose from lookups only. */
+    var matchVersion by mutableIntStateOf(0)
+        private set
+
+    /** Resolve every game off the main thread and remember the hits. Safe to call more than once. */
+    fun matchAll(games: List<SportData.Game>, live: List<Item>) {
+        prewarm(live)
+        for (g in games) resolve(g, live)
+        matchVersion++
+    }
+
+    /** Cached hits only: never walks the playlist. Empty if this game has not been matched yet. */
+    fun hitsCached(g: SportData.Game, live: List<Item>): List<Hit> {
+        val fixed = SportFix.map[SportFix.key(g)]
+        val sig = (((System.identityHashCode(live) * 31 + live.size) * 31 + version) * 31 + (fixed?.hashCode() ?: 0)) * 31 + g.tv.hashCode() * 31 + localHints.hashCode()
+        synchronized(cache) { cache[g.key]?.let { if (it.first == sig) return it.second } }
+        return emptyList()
+    }
+
+    fun channelsCached(g: SportData.Game, live: List<Item>): List<Item> = hitsCached(g, live).map { it.ch }
 
     fun resolve(g: SportData.Game, live: List<Item>): List<Hit> {
         val fixed = SportFix.map[SportFix.key(g)]
@@ -235,7 +265,11 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
     val ctx = LocalContext.current
     SportFix.init(ctx)
     val g = SportFeed.latest[g0.key] ?: g0
-    val hits = SportWatch.resolve(g, hub.live)
+    val cached = SportWatch.hitsCached(g, hub.live)
+    val hits by produceState(cached, g.key, SportWatch.matchVersion, SportWatch.version) {
+        if (cached.isNotEmpty()) { value = cached; return@produceState }
+        value = withContext(Dispatchers.Default) { SportWatch.resolve(g, hub.live) }
+    }
     var pick by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     HubPageFrame("Live ansehen", g.groupName, { hub.nav.pop() }, first, rawTitle = false) {
@@ -281,8 +315,12 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
  */
 @Composable
 internal fun ChannelPicker(g: SportData.Game, live: List<Item>, onClose: () -> Unit, onPick: (String) -> Unit) {
-    val pool = remember(live, g.key) { SportWatch.pickerOrder(g, live) }
-    val teamIds = remember(live, g.key) { SportWatch.teamChannels(g, live).map { it.id }.toSet() }
+    val pool by produceState(emptyList<Item>(), live, g.key) {
+        value = withContext(Dispatchers.Default) { SportWatch.pickerOrder(g, live) }
+    }
+    val teamIds by produceState(emptySet<String>(), live, g.key) {
+        value = withContext(Dispatchers.Default) { SportWatch.teamChannels(g, live).map { it.id }.toSet() }
+    }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Dialog(onDismissRequest = onClose) {

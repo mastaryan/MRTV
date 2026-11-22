@@ -448,7 +448,10 @@ private fun AppContent() {
         LaunchedEffect(SportAlerts.watchReq) {
             val g = SportAlerts.watchReq ?: return@LaunchedEffect
             SportAlerts.watchReq = null
-            val ch = runCatching { SportWatch.channels(g, HiddenChannels.visible(liveAll)) }.getOrDefault(emptyList()).firstOrNull()
+            val vis = HiddenChannels.visible(liveAll)
+            val ch = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { SportWatch.channels(g, vis) }.getOrDefault(emptyList())
+            }.firstOrNull()
             if (ch != null) { top = null; browse = null; cats = null; start(ch, ch.title, ch.url) }
             else {
                 HubMemory.keep = listOf(HubPage.Match(g))
@@ -589,7 +592,14 @@ private fun AppContent() {
         // 2.0.7: a starred game starts: note with "Watch" (top right). Not over another card, the login screens or the renewal popup;
         // dropped when one of the game's channels is already playing.
         SportAlerts.startNote?.let { g ->
-            val hits = remember(g.key, liveAll) { runCatching { SportWatch.channels(g, HiddenChannels.visible(liveAll)) }.getOrDefault(emptyList()) }
+            val vis = HiddenChannels.visible(liveAll)
+            val cached = SportWatch.channelsCached(g, vis)
+            val hits by produceState(cached, g.key, liveAll, SportWatch.matchVersion) {
+                if (cached.isNotEmpty()) { value = cached; return@produceState }
+                value = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching { SportWatch.channels(g, vis) }.getOrDefault(emptyList())
+                }
+            }
             if (GameStartLogic.alreadyWatching(p?.itemId, hits.map { it.id })) SideEffect { SportAlerts.startNote = null }
             else if (remindNow == null && !adding && Renewal.popupExp == null && !Renewal.ended)
                 GameStartCard(g, hits.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 32.dp), onClose = { byUser ->
