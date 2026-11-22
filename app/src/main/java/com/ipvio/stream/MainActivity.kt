@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
         LiveSettings.init(this)
         Recorder.attach(this)
         MobilePrefs.apply(this)
+        LiveCats.init(this)
+        if (MobilePrefs.mobile) {
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         // Fresh start (not just a rotated/recreated screen): "Resume last watched at start" may apply again.
         // The process often lives on after quitting; the marker flag therefore stayed set from the first start and nothing was opened any more.
         if (savedInstanceState == null) General.startupHandled = false

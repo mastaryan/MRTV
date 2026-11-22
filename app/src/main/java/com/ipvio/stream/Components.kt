@@ -202,7 +202,7 @@ fun PosterCard(
         val sub = subtitle ?: when (item.kind) {
             Kind.SERIES -> seriesInfo(item)
             Kind.MOVIE -> m?.year ?: item.year?.toString() ?: "Film"
-            Kind.LIVE -> item.group
+            Kind.LIVE -> CategoryLabel.displayName(item.group)
         }
         Text(sub, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -240,7 +240,7 @@ fun LiveCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(raw = true, text = item.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(raw = true, text = item.group, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(raw = true, text = CategoryLabel.displayName(item.group), color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

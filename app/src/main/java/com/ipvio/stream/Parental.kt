@@ -124,8 +124,11 @@ object AdultContent {
     /** Title only (e.g. "XX: …"): used when the language filter is about to drop an entry. */
     fun isAdultName(name: String): Boolean = ParentalLogic.isAdult("", name)
 
+    /** Provider language tag "XX" is the usual code for adult packs; never treat it as a hidden language. */
+    fun isAdultLang(lang: String): Boolean = lang.equals("XX", ignoreCase = true) || lang.equals("xx", ignoreCase = true)
+
     private fun adultGroup(kind: Kind, group: String): Boolean =
-        if (kind == Kind.LIVE) LiveCats.current() != null && LiveCats.info(group).country == LiveCats.ADULT
+        if (kind == Kind.LIVE) LiveCats.info(group).country == LiveCats.ADULT || LiveCats.looksAdult(group)
         else VodCats.info(group).country == VodCats.ADULT
 
     /**

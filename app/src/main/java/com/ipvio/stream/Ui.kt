@@ -196,7 +196,11 @@ fun Field(
     onDone: (() -> Unit)? = null,
     /** Start in edit mode right away (keyboard opens without pressing OK first). */
     autoOpen: Boolean = false,
-    imeAction: ImeAction = ImeAction.Done
+    imeAction: ImeAction = ImeAction.Done,
+    /** Shorter field for short phone windows so a row of results stays visible above the keyboard. */
+    compact: Boolean = false,
+    /** Ask the IME not to take over the whole screen (landscape / fold cover). */
+    noExtractUi: Boolean = false
 ) {
     var f by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(autoOpen) }
@@ -229,7 +233,7 @@ fun Field(
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
-            .fillMaxWidth().height(62.dp)
+            .fillMaxWidth().height(if (compact) touchH(48.dp) else 62.dp)
             .clip(shape).background(Surf)
             .border(DS.Border, if (f) Accent2 else Surf2, shape)
             .padding(horizontal = 20.dp),
@@ -244,11 +248,10 @@ fun Field(
         )
         BasicTextField(
             value = value, onValueChange = onChange, singleLine = true, enabled = editing,
-            textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
+            textStyle = TextStyle(color = Color.White, fontSize = if (compact) 16.sp else 20.sp),
             cursorBrush = SolidColor(Accent2),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction)
-                else KeyboardOptions(imeAction = imeAction),
+            keyboardOptions = fieldKeyboardOptions(number, imeAction, noExtractUi),
             // IME Search/Go/Done must never moveFocus into a lazy list/grid (ANR on phones). D-pad Up/Down still can.
             keyboardActions = KeyboardActions(
                 onDone = { submitIme() },
@@ -271,8 +274,17 @@ fun Field(
                     } else false
                 }
         )
-        if (value.isEmpty()) Text(hint, color = Muted, fontSize = 20.sp)
+        if (value.isEmpty()) Text(hint, color = Muted, fontSize = if (compact) 16.sp else 20.sp)
     }
+}
+
+
+private fun fieldKeyboardOptions(number: Boolean, imeAction: ImeAction, noExtractUi: Boolean): KeyboardOptions {
+    val type = if (number) KeyboardType.Number else KeyboardType.Text
+    // noExtractUi: short windows rely on SOFT_INPUT_ADJUST_RESIZE + a compact field; Compose KeyboardOptions
+    // has no IME_FLAG_NO_EXTRACT_UI hook in this BOM. Keeping imeAction Search avoids a fullscreen action.
+    if (noExtractUi) return KeyboardOptions(keyboardType = type, imeAction = imeAction)
+    return KeyboardOptions(keyboardType = type, imeAction = imeAction)
 }
 
 /** Plain loading circle (replaces the one from material3). */

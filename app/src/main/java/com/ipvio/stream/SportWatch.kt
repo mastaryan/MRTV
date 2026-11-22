@@ -42,10 +42,12 @@ import androidx.compose.ui.window.Dialog
  *  3. channel name: the channel itself names both teams (event channels of some providers),
  *  4. MR TV 2 (2.0.7) team channel: a channel in a category named after the game's league (NBA, NFL, NHL, MLB, college)
  *     whose name is one of the two teams ("NBA BOSTON CELTICS" in "USA NBA"), labeled "Team channel".
+ *  5. MR TV 2 (2.0.12) TV network: the event's broadcaster (CBS, SEC Network, ESPN2, …) matched to any live channel,
+ *     including regional affiliates and prefixed names; the user's My Locals market is preferred when several match.
  * No URL is ever built; playing uses the normal player.
  */
 object SportWatch {
-    /** [why]: 0 = chosen by hand, 1 = TV guide, 2 = channel name, 3 = team channel. [show] = matching show title. */
+    /** [why]: 0 = chosen by hand, 1 = TV guide, 2 = channel name, 3 = team channel, 4 = TV network. [show] = matching show title. */
     class Hit(val ch: Item, val why: Int, val show: String)
 
     /** Sports shows from the TV guide (now and the next 48 h), computed by the hub once a minute. */
@@ -86,7 +88,7 @@ object SportWatch {
 
     fun resolve(g: SportData.Game, live: List<Item>): List<Hit> {
         val fixed = SportFix.map[SportFix.key(g)]
-        val sig = ((System.identityHashCode(live) * 31 + live.size) * 31 + version) * 31 + (fixed?.hashCode() ?: 0)
+        val sig = (((System.identityHashCode(live) * 31 + live.size) * 31 + version) * 31 + (fixed?.hashCode() ?: 0)) * 31 + g.tv.hashCode() * 31 + localHints.hashCode()
         synchronized(cache) { cache[g.key]?.let { if (it.first == sig) return it.second } }
         val out = ArrayList<Hit>()
         if (fixed != null) live.firstOrNull { it.id == fixed }?.let { out.add(Hit(it, 0, "")) }
@@ -98,7 +100,9 @@ object SportWatch {
         }
         SportData.channelsFor(g, sportChannels(live)).forEach { out.add(Hit(it, 2, "")) }
         teamChannels(g, live).forEach { out.add(Hit(it, 3, "")) }
-        val r = out.distinctBy { it.ch.id }
+        // Network / affiliate match runs on every live channel (CBS affiliates are often not "sports" channels)
+        SportBroadcast.channelsForGame(g.league, g.tv, live, localHints).forEach { out.add(Hit(it, 4, g.tv)) }
+        val r = preferLocalHits(out.distinctBy { it.ch.id }, localHints)
         synchronized(cache) { if (cache.size > 800) cache.clear(); cache[g.key] = sig to r }
         return r
     }
@@ -107,20 +111,56 @@ object SportWatch {
 
     // ───── MR TV 2 (2.0.7): team channels ─────
 
-    private val COLLEGE = setOf("ncaa", "ncaaf", "ncaab", "ncaam", "ncaaw", "college", "cfb", "cbb")
+    private val NCAAF = setOf("ncaaf", "cfb")
+    private val NCAAB = setOf("ncaab", "ncaam", "ncaaw", "cbb", "hoops")
+    private val COLLEGE_SOFT = setOf("ncaa", "college")
     private val LEAGUE_WORDS: Map<String, Set<String>> = mapOf(
         "NBA" to setOf("nba"), "NFL" to setOf("nfl"), "NHL" to setOf("nhl"), "MLB" to setOf("mlb"),
-        "College Football" to COLLEGE, "College Basketball" to COLLEGE, "Women's College Basketball" to COLLEGE,
-        "College Baseball" to COLLEGE, "College Softball" to COLLEGE
+        "College Football" to NCAAF, "College Basketball" to NCAAB, "Women's College Basketball" to NCAAB,
+        "College Baseball" to setOf("college", "ncaa", "baseball"), "College Softball" to setOf("college", "ncaa", "softball")
     )
+    private val COLLEGE_LEAGUES = setOf("College Football", "College Basketball", "Women's College Basketball", "College Baseball", "College Softball")
+
+    /** Market names, cities and call signs from My Locals, used to prefer the user's affiliate. */
+    @Volatile var localHints: List<String> = emptyList()
+        private set
+
+    fun setLocalHints(hints: List<String>) { localHints = hints }
+
+    fun hintsOf(name: String, cities: List<String>, calls: List<String>): List<String> =
+        (listOf(name) + cities + calls).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     /** Words a category name must contain to be this game's league category (null = league without team channels). */
     fun leagueWords(g: SportData.Game): Set<String>? = LEAGUE_WORDS[g.league]
 
-    private fun isCollege(g: SportData.Game) = LEAGUE_WORDS[g.league] === COLLEGE
+    private fun isCollege(g: SportData.Game) = g.league in COLLEGE_LEAGUES
 
     /** Does a category name name the league ("|NA| USA NBA" → nba; "USA WNBA" is not NBA)? */
-    fun groupNamesLeague(group: String, words: Set<String>): Boolean = SportData.normCached(group).split(' ').any { it in words }
+    fun groupNamesLeague(group: String, words: Set<String>): Boolean {
+        val toks = SportData.normCached(group).split(' ').filter { it.isNotEmpty() }
+        if (words === NCAAF) {
+            val fb = toks.any { it in setOf("football", "ncaaf", "cfb") }
+            val bb = toks.any { it in setOf("basketball", "ncaab", "cbb", "hoops") }
+            val ncaa = toks.any { it in COLLEGE_SOFT || it in NCAAF }
+            // Bare "NCAA" / "College" categories count as college football (not basketball).
+            return !bb && (fb || ncaa)
+        }
+        if (words === NCAAB) {
+            val fb = toks.any { it in setOf("football", "ncaaf", "cfb") }
+            val bb = toks.any { it in setOf("basketball", "ncaab", "ncaam", "ncaaw", "cbb", "hoops") }
+            return !fb && (bb || toks.any { it in NCAAB })
+        }
+        return toks.any { it in words }
+    }
+
+    private fun preferLocalHits(hits: List<Hit>, hints: List<String>): List<Hit> {
+        if (hits.size <= 1 || hints.isEmpty()) return hits
+        val localIds = SportBroadcast.preferLocal(hits.map { it.ch }, hints).map { it.id }.toSet()
+        if (localIds.isEmpty()) return hits
+        val byId = hits.associateBy { it.ch.id }
+        val ordered = SportBroadcast.preferLocal(hits.map { it.ch }, hints).mapNotNull { byId[it.id] }
+        return ordered + hits.filter { it.ch.id !in ordered.map { h -> h.ch.id }.toSet() }
+    }
 
     private val leagueCache = HashMap<String, Pair<Int, List<Item>>>()
 
@@ -151,7 +191,8 @@ object SportWatch {
         // channel that is exactly the school once the league words and "HD"-style tags are left out
         val full = SportData.norm(t.name)
         if (full.length >= 3 && SportData.has(n, full)) return true
-        val rest = n.split(' ').filter { it.isNotEmpty() && it !in words && it !in TAGS && !it.all(Char::isDigit) }.joinToString(" ")
+        val skip = if (college) words + COLLEGE_SOFT + NCAAF + NCAAB + setOf("football", "basketball") else words
+        val rest = n.split(' ').filter { it.isNotEmpty() && it !in skip && it !in TAGS && !it.all(Char::isDigit) }.joinToString(" ")
         val short = SportData.norm(t.short)
         return short.length >= 3 && rest == short
     }
@@ -183,7 +224,8 @@ object SportWatch {
      */
     fun pickerOrder(g: SportData.Game, live: List<Item>): List<Item> {
         val sports = live.filter { SportLogic.isSportChannel(it) }.ifEmpty { live }
-        return (teamChannels(g, live) + leagueChannels(g, live) + sports).distinctBy { it.id }
+        val net = SportBroadcast.channelsForGame(g.league, g.tv, live, localHints)
+        return (teamChannels(g, live) + net + leagueChannels(g, live) + sports).distinctBy { it.id }
     }
 }
 
@@ -219,7 +261,7 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
                             0 -> Lang.tr("Von dir zugeordnet")
                             1 -> Lang.tr("Laut TV-Guide") + ": " + h.show
                             3 -> Lang.tr("Teamsender")
-                            else -> Lang.tr("Sendername passt")
+                            else -> Lang.tr("Sendername passt") + if (h.why == 4 && h.show.isNotBlank()) ": " + h.show else ""
                         }
                         Text(raw = true, text = why, color = Muted, fontSize = spx(14), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

@@ -1062,6 +1062,8 @@ object PlaylistStore {
 
     private suspend fun loadInner(c: Context, url: String, save: Boolean, skipNetworkWhenCached: Boolean, ask: Boolean, resumed: Boolean): Boolean {
         ensure(c)
+        // Category table must be ready before language filtering so adult groups are not dropped as "XX".
+        LiveCats.init(c)
         val u = PlaylistLogic.normalizeUrl(url) ?: run { error = "Bitte eine gültige Adresse eingeben (beginnt mit http:// oder https://)."; return false }
         job = currentCoroutineContext()[Job]
         loading = true; error = null; heavy = false

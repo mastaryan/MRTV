@@ -50,7 +50,7 @@ object SportCatKind {
         if (SOFTBALL.containsMatchIn(name)) return BASEBALL
         val i = SportLogic.CATS.indexOfFirst { it.re.containsMatchIn(name) }
         val kind = when (SportLogic.catName(i)) {
-            "American Football" -> FOOTBALL
+            "American Football", "College Football" -> FOOTBALL
             "College-Basketball", "Basketball" -> BASKETBALL
             "Eishockey" -> HOCKEY
             "Baseball" -> BASEBALL

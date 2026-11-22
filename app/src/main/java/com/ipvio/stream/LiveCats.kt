@@ -119,6 +119,7 @@ object LiveCats {
     fun use(m: Model) { model = m; memo.clear(); version++ }
 
     fun current(): Model? = model
+    fun resetForTest() { model = null; memo.clear() }
 
     /**
      * Loads the bundled table and the cached download (the newer version wins), then refreshes from watchmrtv.com in
@@ -164,8 +165,12 @@ object LiveCats {
     fun info(raw: String): Info {
         memo[raw]?.let { return it }
         val m = model
-        // MR TV 2 (2.0.8 fix): the answer without the table is not remembered (it would stay "International" after loading)
-        if (m == null) return Info(raw, "WORLD", strip(raw), "general", 90)
+        // Without the table, still mark adult groups so the language filter does not drop them.
+        // Other names stay International and are not remembered (they would stick after the table loads).
+        if (m == null) {
+            val adult = looksAdult(raw)
+            return Info(raw, if (adult) ADULT else "WORLD", strip(raw), if (adult) "adult" else "general", if (adult) 50 else 90)
+        }
         val r = m.cats[norm(raw)] ?: fallback(m, raw)
         if (memo.size > 5000) memo.clear()
         memo[raw] = r
@@ -197,14 +202,18 @@ object LiveCats {
                 break
             }
         }
-        if (adultRe.containsMatchIn(up)) country = ADULT
-        val cid = (country ?: m.tags[tag] ?: "WORLD").takeIf { m.countries.containsKey(it) } ?: "WORLD"
+        if (looksAdult(raw)) country = ADULT
+        val cid = if (country == ADULT) ADULT else (country ?: m.tags[tag] ?: "WORLD").takeIf { m.countries.containsKey(it) } ?: "WORLD"
         val label = niceLabel(m, rest)
         val topic = if (cid == ADULT) "adult" else if (label == "General") "general" else m.topics.firstOrNull { it.second.containsMatchIn(rest) }?.first ?: "general"
         return Info(raw, cid, label, topic, m.topicOrder[topic] ?: 90)
     }
 
     private val adultRe = Regex("""\b(ADULTS?|XXX|FOR ADULTS)\b|\+18|18\+""", RegexOption.IGNORE_CASE)
+    /** Group name looks like adult content even before the category table is loaded. */
+    private val XX_TAG = Regex("""^\|\s*XX\s*\|""", RegexOption.IGNORE_CASE)
+    fun looksAdult(raw: String): Boolean =
+        adultRe.containsMatchIn(raw) || ParentalLogic.isAdult(raw, "") || XX_TAG.containsMatchIn(raw.trim())
     private val KEEP = setOf("TV", "HD", "FHD", "UHD", "SD", "PPV", "VIP", "HEVC", "4K", "8K", "DAZN", "ESPN", "NBA", "NFL", "NHL", "MLB", "MLS", "NCAA", "UFC", "WWE", "BBC", "ITV", "HBO", "MBC", "OSN")
 
     private fun niceLabel(m: Model, s: String): String {

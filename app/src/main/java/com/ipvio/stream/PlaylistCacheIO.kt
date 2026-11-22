@@ -17,7 +17,8 @@ object PlaylistCacheIO {
     // MR TV 2 (2.0.9): 6 = same layout as 5, written by the parser that keeps live channels live ("|NA| USA MOVIES" …).
     // Older caches are still readable, but the app parses the saved whole list again once (see [PlaylistStore]).
     // 7 (2.0.10): adult categories are kept whatever the language selection – a version 6 cache may miss them
-    const val VERSION = 7
+    // 8 (2.0.12): language XX and adult groups classified before the table loads are also kept
+    const val VERSION = 8
     private const val MAX_STR = 1 shl 20      // 1 MB pro Text: mehr kann nur eine beschädigte Datei sein
     private const val MAX_COUNT = 2_000_000
 
@@ -194,7 +195,7 @@ object PlaylistCacheIO {
             counts[lang] = (counts[lang] ?: 0) + 1
             langHidden = lang in hidden
         }
-        if (langHidden && !AdultContent.isAdultGroup(kind, group) && !AdultContent.isAdultName(title) && !AdultContent.isAdultName(rawTitle)) return null
+        if (langHidden && !AdultContent.isAdultLang(lang ?: "") && !AdultContent.isAdultGroup(kind, group) && !AdultContent.isAdultName(title) && !AdultContent.isAdultName(rawTitle)) return null
         return Item(
             id = id, kind = kind, title = title, year = if (y < 0) null else y, url = url, logo = logo,
             group = group, episodes = EpisodeTable.of(eps, pool), quality = quality, tvgId = tvg, lang = lang

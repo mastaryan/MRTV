@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,9 +66,9 @@ fun SearchScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // MR TV 2 (2.0.10): search shows what the lists show (as before 2.0.9); only while adult titles are PIN-locked
-    // (Hide adult content on + PIN set, not unlocked yet) they are left out of search – they stay in their Adults category
-    val all = AdultContent.unlessLocked(PlaylistStore.channels)
+    // Adult titles stay in search when a PIN is set (they play after the PIN). Hide adult without a PIN
+    // already removed them from PlaylistStore.channels. Recently Added (not this list) still strips them.
+    val all = PlaylistStore.channels
     // Build the index in the background; searches also run in the background and only after a short typing pause
     val index by produceState(SearchCache.get(all), all) { value = withContext(Dispatchers.Default) { SearchCache.build(all) } }
     val byId = index?.byId.orEmpty()
@@ -81,15 +83,23 @@ fun SearchScreen(
     var inSidebar by remember { mutableStateOf(false) }
 
     SideEffect { NavState.tab = tab; ContentFocus.tab = tab }
+    var fieldFocused by remember { mutableStateOf(false) }
+    var savedQuery by rememberSaveable { mutableStateOf(SearchState.query) }
+    fun setQuery(s: String) {
+        val v = s.take(60)
+        SearchState.query = v
+        savedQuery = v
+    }
+    LaunchedEffect(Unit) { if (savedQuery.isNotEmpty() && SearchState.query != savedQuery) SearchState.query = savedQuery }
+    LaunchedEffect(SearchState.query) { if (savedQuery != SearchState.query) savedQuery = SearchState.query }
+    var focusItem by remember { mutableStateOf<Item?>(null) }
     var canVoice by remember { mutableStateOf(VoiceSearch.available(ctx)) }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
-            SearchState.query = it
+            setQuery(it)
             AppSettings.addSearch(ctx, it)
         }
     }
-    var fieldFocused by remember { mutableStateOf(false) }
-    var focusItem by remember { mutableStateOf<Item?>(null) }
     // When opening the search go straight to the search field (not when returning from a detail page: then to the chosen title).
     // Only stop when the field REALLY has the focus – the sidebar still holds it briefly when switching.
     // On phones Field(autoOpen) focuses the text field and shows the keyboard; don't steal that back to the box.
@@ -144,8 +154,61 @@ fun SearchScreen(
         if (!moved) runCatching { sideFocus.requestFocus() }
     }
 
+    val recentTerms = AppSettings.searchHistory.toList().take(6)
     Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize().sidebarPad()) {
+        if (MobilePrefs.mobile) {
+            val kb = LocalSoftwareKeyboardController.current
+            BoxWithConstraints(Modifier.fillMaxSize().sidebarPad().imePadding()) {
+                val short = PhoneSearchLayout.shortWindow(maxHeight.value)
+                LaunchedEffect(state.isScrollInProgress) {
+                    if (state.isScrollInProgress && PhoneSearchLayout.hideKeyboardOnResultsScroll(true)) kb?.hide()
+                }
+                Column(Modifier.fillMaxSize().padding(start = DS.PageX, end = DS.PageX, top = 8.dp, bottom = 8.dp)) {
+                    if (useDeviceKb) {
+                        Field(
+                            SearchState.query, { setQuery(it) }, "Filme, Serien oder Sender suchen…",
+                            Modifier.fillMaxWidth(),
+                            inner = Modifier.focusRequester(ContentFocus.req).onFocusChanged { fieldFocused = it.isFocused || it.hasFocus },
+                            onDone = { SearchState.query.trim().takeIf { it.length >= 2 }?.let { AppSettings.addSearch(ctx, it) } },
+                            autoOpen = openIme,
+                            imeAction = ImeAction.Search,
+                            compact = PhoneSearchLayout.compactField(short),
+                            noExtractUi = short
+                        )
+                    } else {
+                        QueryBox(SearchState.query, Modifier.fillMaxWidth())
+                    }
+                    if (PhoneSearchLayout.singleRowChips(short)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SEARCH_FILTERS.forEachIndexed { i, name -> MiniChip(name, SearchState.filter == i) { SearchState.filter = i } }
+                        }
+                    } else {
+                        if (recentTerms.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            recentTerms.forEachIndexed { i, term ->
+                                MiniChip(term, false, (if (i == 0) Modifier.focusRequester(firstHistory) else Modifier)
+                                    .menuKeys(onMenu = { AppSettings.removeSearch(ctx, term) }, onLong = { AppSettings.removeSearch(ctx, term) }), raw = true) { setQuery(term) }
+                            }
+                            MiniChip("Verlauf löschen", false) { AppSettings.clearSearch(ctx) }
+                        }
+                        if (sugg.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sugg.forEachIndexed { i, w ->
+                                MiniChip(w.replaceFirstChar { it.uppercase() }, false, if (i == 0) Modifier.focusRequester(firstSugg) else Modifier, raw = true) {
+                                    setQuery(WordSuggest.apply(SearchState.query, w))
+                                }
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SEARCH_FILTERS.forEachIndexed { i, name -> MiniChip(name, SearchState.filter == i) { SearchState.filter = i } }
+                        }
+                    }
+                    CompositionLocalProvider(LocalSearchFocus provides { focusItem = it }) {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
+                            searchHits(fl, q, searching, rm, rs, rl, hist, cardW, firstKey, firstRes, ctx, onOpen, onBrowse, onTab)
+                        }
+                    }
+                }
+            }
+        } else Row(Modifier.fillMaxSize().sidebarPad()) {
             // Left: input, quick filters, suggestions and last searches above the keyboard, the keyboard at the bottom
             Column(
                 Modifier.width(430.dp).fillMaxHeight().padding(start = DS.PageX, top = 16.dp, bottom = 12.dp),
@@ -158,14 +221,14 @@ fun SearchScreen(
                     recent.forEachIndexed { i, term ->
                         // OK searches again, long OK / menu key removes just this entry
                         MiniChip(term, false, (if (i == 0) Modifier.focusRequester(firstHistory) else Modifier)
-                            .menuKeys(onMenu = { AppSettings.removeSearch(ctx, term) }, onLong = { AppSettings.removeSearch(ctx, term) }), raw = true) { SearchState.query = term }
+                            .menuKeys(onMenu = { AppSettings.removeSearch(ctx, term) }, onLong = { AppSettings.removeSearch(ctx, term) }), raw = true) { setQuery(term) }
                     }
                     MiniChip("Verlauf löschen", false) { AppSettings.clearSearch(ctx) }
                 }
                 if (sugg.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     sugg.forEachIndexed { i, w ->
                         MiniChip(w.replaceFirstChar { it.uppercase() }, false, if (i == 0) Modifier.focusRequester(firstSugg) else Modifier, raw = true) {
-                            SearchState.query = WordSuggest.apply(SearchState.query, w)
+                            setQuery(WordSuggest.apply(SearchState.query, w))
                         }
                     }
                 }
@@ -176,7 +239,7 @@ fun SearchScreen(
                     // The device's own keyboard (e.g. Gboard) in a normal text field: OK or a tap opens it.
                     // On phones always use this and open the keyboard as soon as search is opened.
                     Field(
-                        SearchState.query, { SearchState.query = it.take(60) }, "Filme, Serien oder Sender suchen…",
+                        SearchState.query, { setQuery(it) }, "Filme, Serien oder Sender suchen…",
                         Modifier.fillMaxWidth(),
                         inner = Modifier.focusRequester(ContentFocus.req).onFocusChanged { fieldFocused = it.isFocused || it.hasFocus },
                         onDone = { SearchState.query.trim().takeIf { it.length >= 2 }?.let { AppSettings.addSearch(ctx, it) } },
@@ -188,10 +251,10 @@ fun SearchScreen(
                 // Own on-screen keyboard (instead of the TV's keyboard): hits appear while typing
                 SearchKeyboard(
                     Modifier.fillMaxWidth(),
-                    onKey = { SearchState.query = (SearchState.query + it).take(60) },
-                    onSpace = { if (SearchState.query.isNotEmpty() && !SearchState.query.endsWith(" ")) SearchState.query += " " },
-                    onDelete = { SearchState.query = SearchState.query.dropLast(1) },
-                    onClear = { SearchState.query = "" },
+                    onKey = { setQuery(SearchState.query + it) },
+                    onSpace = { if (SearchState.query.isNotEmpty() && !SearchState.query.endsWith(" ")) setQuery(SearchState.query + " ") },
+                    onDelete = { setQuery(SearchState.query.dropLast(1)) },
+                    onClear = { setQuery("") },
                     onPhone = if (Rebrand.PHONE_SEARCH) ({ RemoteUi.show = true }) else null,
                     onVoice = if (canVoice) ({ runCatching { voice.launch(VoiceSearch.intent()) }.onFailure { canVoice = false } }) else null,
                     firstKey = ContentFocus.req,
@@ -209,55 +272,7 @@ fun SearchScreen(
                 SearchInfoPanel(preview, Modifier.fillMaxWidth().height(190.dp).padding(start = 24.dp, end = DS.PageX, top = 16.dp))
                 CompositionLocalProvider(LocalSearchFocus provides { focusItem = it }) {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 48.dp)) {
-                if (fl == 4) item(key = "hubbtn") {
-                    Row(Modifier.padding(horizontal = DS.PageX, vertical = 6.dp)) {
-                        PillButton("Sports Hub öffnen", icon = AIcon.Live) { onTab(MenuLogic.SPORT) }
-                    }
-                }
-                if (q.length < 2) {
-                    val hm = hist.filter { it.kind == Kind.MOVIE }
-                    val hs = hist.filter { it.kind == Kind.SERIES }
-                    val hl = hist.filter { it.kind == Kind.LIVE }
-                    if (hm.isNotEmpty()) item(key = "hm") {
-                        SearchRow("Zuletzt geschaut · Filme", hm.take(30), cardW, onOpen) {
-                            onBrowse(BrowseReq("Zuletzt geschaut · Filme", hm, S_SORT_PLAYLIST))
-                        }
-                    }
-                    if (hs.isNotEmpty()) item(key = "hs") {
-                        SearchRow("Zuletzt geschaut · Serien", hs.take(30), cardW, onOpen) {
-                            onBrowse(BrowseReq("Zuletzt geschaut · Serien", hs, S_SORT_PLAYLIST))
-                        }
-                    }
-                    if (hl.isNotEmpty()) item(key = "hl") {
-                        SearchRow("Zuletzt geschaut · Live TV", hl.take(30), cardW, onOpen) {
-                            onBrowse(BrowseReq("Zuletzt geschaut · Live TV", hl, S_SORT_PLAYLIST))
-                        }
-                    }
-                } else {
-                    val openS: (Item) -> Unit = { i -> AppSettings.addSearch(ctx, q); onOpen(i) }
-                    if (searching) item {
-                        Text("Suche …", color = Muted, fontSize = 16.sp, modifier = Modifier.padding(horizontal = DS.PageX, vertical = 16.dp))
-                    } else if (rm.isEmpty() && rs.isEmpty() && rl.isEmpty()) item {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            EmptyState(AIcon.Info, "Keine Treffer", "Prüfe die Schreibweise oder suche nach einem Teil des Titels. Kleine Tippfehler findet die Suche trotzdem.")
-                        }
-                    }
-                    if (rm.isNotEmpty()) item(key = "rm") {
-                        SearchRow("Filme", rm, cardW, openS, if (firstKey == "rm") firstRes else null) {
-                            AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Suche „$q“ · Filme", rm, S_SORT_AZ))
-                        }
-                    }
-                    if (rs.isNotEmpty()) item(key = "rs") {
-                        SearchRow("Serien", rs, cardW, openS, if (firstKey == "rs") firstRes else null) {
-                            AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Suche „$q“ · Serien", rs, S_SORT_AZ))
-                        }
-                    }
-                    if (rl.isNotEmpty()) item(key = "rl") {
-                        SearchRow("Live TV", rl, cardW, openS, if (firstKey == "rl") firstRes else null) {
-                            AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Suche „$q“ · Live TV", rl, S_SORT_AZ))
-                        }
-                    }
-                }
+                        searchHits(fl, q, searching, rm, rs, rl, hist, cardW, firstKey, firstRes, ctx, onOpen, onBrowse, onTab)
                     }
                 }
             }
@@ -523,13 +538,73 @@ private fun SearchInfoPanel(item: Item?, modifier: Modifier) {
                 }
                 val body = when {
                     item.kind == Kind.LIVE && nowE != null -> hhmm(nowE.start) + " – " + hhmm(nowE.end) + "  " + nowE.title
-                    item.kind == Kind.LIVE -> item.group
+                    item.kind == Kind.LIVE -> CategoryLabel.displayName(item.group)
                     else -> m?.overview.orEmpty()
                 }
                 if (body.isNotBlank()) Text(raw = true, text = body, color = Color(0xFFD5D8E2), fontSize = 15.sp, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }
+}
+
+
+private fun androidx.compose.foundation.lazy.LazyListScope.searchHits(
+    fl: Int, q: String, searching: Boolean,
+    rm: List<Item>, rs: List<Item>, rl: List<Item>, hist: List<Item>,
+    cardW: Int, firstKey: String, firstRes: FocusRequester,
+    ctx: android.content.Context,
+    onOpen: (Item) -> Unit, onBrowse: (BrowseReq) -> Unit, onTab: (Int) -> Unit
+) {
+                if (fl == 4) item(key = "hubbtn") {
+                    Row(Modifier.padding(horizontal = DS.PageX, vertical = 6.dp)) {
+                        PillButton("Sports Hub öffnen", icon = AIcon.Live) { onTab(MenuLogic.SPORT) }
+                    }
+                }
+                if (q.length < 2) {
+                    val hm = hist.filter { it.kind == Kind.MOVIE }
+                    val hs = hist.filter { it.kind == Kind.SERIES }
+                    val hl = hist.filter { it.kind == Kind.LIVE }
+                    if (hm.isNotEmpty()) item(key = "hm") {
+                        SearchRow("Zuletzt geschaut · Filme", hm.take(30), cardW, onOpen) {
+                            onBrowse(BrowseReq("Zuletzt geschaut · Filme", hm, S_SORT_PLAYLIST))
+                        }
+                    }
+                    if (hs.isNotEmpty()) item(key = "hs") {
+                        SearchRow("Zuletzt geschaut · Serien", hs.take(30), cardW, onOpen) {
+                            onBrowse(BrowseReq("Zuletzt geschaut · Serien", hs, S_SORT_PLAYLIST))
+                        }
+                    }
+                    if (hl.isNotEmpty()) item(key = "hl") {
+                        SearchRow("Zuletzt geschaut · Live TV", hl.take(30), cardW, onOpen) {
+                            onBrowse(BrowseReq("Zuletzt geschaut · Live TV", hl, S_SORT_PLAYLIST))
+                        }
+                    }
+                } else {
+                    val openS: (Item) -> Unit = { i -> AppSettings.addSearch(ctx, q); onOpen(i) }
+                    if (searching) item {
+                        Text("Suche …", color = Muted, fontSize = 16.sp, modifier = Modifier.padding(horizontal = DS.PageX, vertical = 16.dp))
+                    } else if (rm.isEmpty() && rs.isEmpty() && rl.isEmpty()) item {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            EmptyState(AIcon.Info, "Keine Treffer", "Prüfe die Schreibweise oder suche nach einem Teil des Titels. Kleine Tippfehler findet die Suche trotzdem.")
+                        }
+                    }
+                    if (rm.isNotEmpty()) item(key = "rm") {
+                        SearchRow("Filme", rm, cardW, openS, if (firstKey == "rm") firstRes else null) {
+                            AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Suche „$q“ · Filme", rm, S_SORT_AZ))
+                        }
+                    }
+                    if (rs.isNotEmpty()) item(key = "rs") {
+                        SearchRow("Serien", rs, cardW, openS, if (firstKey == "rs") firstRes else null) {
+                            AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Suche „$q“ · Serien", rs, S_SORT_AZ))
+                        }
+                    }
+                    if (rl.isNotEmpty()) item(key = "rl") {
+                        SearchRow("Live TV", rl, cardW, openS, if (firstKey == "rl") firstRes else null) {
+                            AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Suche „$q“ · Live TV", rl, S_SORT_AZ))
+                        }
+                    }
+                }
+
 }
 
 /** Compact chip for the quick filters, suggestions and last searches above the keyboard (no check mark). */

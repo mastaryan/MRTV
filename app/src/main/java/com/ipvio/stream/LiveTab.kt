@@ -92,8 +92,10 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // they stay (dimmed) in their own category, where long OK offers "Unhide"
     HiddenChannels.init(ctx)
     val hidVer = HiddenChannels.version
-    // MR TV 2 (2.0.10): PIN-locked adult channels are only in their Adults category, not in "All channels"
-    val liveVis = remember(live, hidVer, Parental.adultLocked) { HiddenChannels.visible(live).let { if (Parental.adultLocked) AdultContent.strip(it) else it } }
+    // PIN-locked adult channels stay out of "All channels" and Home, but stay in their Adults category,
+    // and the in-tab name search still finds them (they play after the PIN).
+    val liveShown = remember(live, hidVer) { HiddenChannels.visible(live) }
+    val liveVis = remember(liveShown, Parental.adultLocked) { if (Parental.adultLocked) AdultContent.strip(liveShown) else liveShown }
     val groups = remember(groupsAll, srcK) {
         if (srcK < 0) groupsAll else LinkedHashMap<String, List<Item>>().also { m ->
             for ((g, l) in groupsAll) { val f = l.filter { it.src == srcK }; if (f.isNotEmpty()) m[g] = f }
@@ -112,6 +114,17 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val catalog = if (localsOn) remember { DmaCatalog.get(ctx) } else null
     if (localsOn) LocalsStore.init(ctx)
     val savedMkts = if (catalog != null) LocalsStore.saved.mapNotNull { catalog.market(it) } else emptyList()
+    val myMkt = catalog?.market(LocalsStore.myMarket)
+    androidx.compose.runtime.LaunchedEffect(myMkt, savedMkts) {
+        val hints = ArrayList<String>()
+        fun add(m: com.ipvio.stream.locals.Market?) {
+            if (m == null) return
+            hints.addAll(SportWatch.hintsOf(m.name, m.cities, m.stations.map { it.call }))
+        }
+        add(myMkt)
+        savedMkts.forEach { add(it) }
+        SportWatch.setLocalHints(hints.distinct())
+    }
     ChannelLists.init(ctx)
     remember { LiveQuality.init(ctx) }
     // Last chosen category / list (round 14): the same one again after Back from the player and after a restart
@@ -129,7 +142,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val searchReq = remember { FocusRequester() }
     // First key of the on-screen keyboard shown in the search (right side)
     val kbFirst = remember { FocusRequester() }
-    val favCats = CatFavs.list.filter { it in groups && it !in HiddenCats.list }
+    val favCats = CatFavs.list.filter { it in groups && it !in HiddenCats.list && it !in LiveNavKeys.RESERVED }
     val myLists = ChannelLists.lists.toList()
     // Only built when an own channel list needs it (thousands of channels, not needed for opening the tab)
     val byIdLazy = remember(live) { lazy { live.associateBy { it.id } } }
@@ -143,7 +156,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         LiveCats.sections(groups.filterKeys { it !in favCats && it !in hiddenNow }, genres)
     }
     var expanded by remember { mutableStateOf(LiveCatsUi.initialExpanded(sections, sel)) }
-    val sectionNames = LiveCatsUi.flatten(sections, expanded)
+    val sectionNames = LiveCatsUi.flatten(sections, expanded).filter { it !in LiveNavKeys.RESERVED }
     val names = (if (PlaylistStore.lists.size > 1) listOf("PL") else emptyList()) + listOf("HOME", "GUIDE", "SEARCH", "MULTI", FAV_CAT) + (if (localsOn) listOf(LocalsKeys.PICKER) + savedMkts.map { LocalsKeys.market(it.code) } else emptyList()) + (if (recs.isNotEmpty()) listOf("REC") else emptyList()) + myLists.map { ChannelListLogic.key(it) } + listOf("NEW", "ALL") + favCats + sectionNames + (if (HiddenCats.list.any { it in groups }) listOf("HIDDEN") else emptyList())
     val curList = ChannelLists.byKey(sel)
     // Own list currently being filled (OK on a channel adds it); declared early because bundling depends on it
@@ -153,10 +166,10 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     LaunchedEffect(addFocusTick) { if (addFocusTick > 0) { kotlinx.coroutines.delay(300); runCatching { kbFirst.requestFocus() } } }
     // Name search in the background: typing stays smooth, the previous hits stay visible until the new ones are there
     val searchOn = sel == "SEARCH"
-    val searchRes by produceState(if (addTo != null && query.isBlank()) liveVis else emptyList(), liveVis, query, addTo, searchOn) {
+    val searchRes by produceState(if (addTo != null && query.isBlank()) liveShown else emptyList(), liveShown, query, addTo, searchOn) {
         if (!searchOn) return@produceState
-        value = if (addTo != null && query.isBlank()) liveVis
-            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ChannelSearch.filter(liveVis, query) }
+        value = if (addTo != null && query.isBlank()) liveShown
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ChannelSearch.filter(liveShown, query) }
     }
     // US locals: the chosen market's local channels, matched in the background (name, or a "Locals | City" category)
     val market = catalog?.market(LocalsKeys.codeOf(sel))

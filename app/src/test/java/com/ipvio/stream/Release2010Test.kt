@@ -118,7 +118,7 @@ class Release2010Test {
         val back = PlaylistCacheIO.read(ByteArrayInputStream(out.toByteArray()), "http://a", hidden)!!
         assertEquals(p.items.map { it.id }.toSet(), back.items.map { it.id }.toSet())
         assertFalse(back.stale)
-        assertEquals(7, PlaylistCacheIO.VERSION)
+        assertEquals(8, PlaylistCacheIO.VERSION)
     }
 
     @Test fun languageFilter_wholeCacheKeepsAdults() {

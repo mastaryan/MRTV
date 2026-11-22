@@ -66,7 +66,8 @@ object SportLogic {
 
     /** Order matters: "American Football" before "Football", because both contain "football". */
     val CATS: List<Cat> = listOf(
-        Cat("American Football", rx("""\b(nfl|american\s?football|super\s?bowl|ncaa\s?football|college\s?football|ncaaf)\b""")),
+        Cat("College Football", rx("""\b(ncaa\s?football|college\s?football|ncaaf|cfb)\b""")),
+        Cat("American Football", rx("""\b(nfl|american\s?football|super\s?bowl)\b""")),
         // US college basketball first ("NCAA Basketball" also contains "basketball"), see locals.CollegeHoops
         Cat("College-Basketball", Regex(com.ipvio.stream.locals.CollegeHoops.PATTERN, RegexOption.IGNORE_CASE)),
         Cat("Basketball", rx("""\b(nba|wnba|basketball|euroleague|bbl|ncaa\s?basketball|acb)\b""")),

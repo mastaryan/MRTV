@@ -94,7 +94,7 @@ object SportData {
         League("Women's College Basketball", "basketball/womens-college-basketball", "College-Basketball", "wcbb", query = "&groups=50", leaders = false),
         League("WNBA", "basketball/wnba", "Basketball", "wnba"),
         League("NFL", "football/nfl", "American Football", "nfl"),
-        League("College Football", "football/college-football", "American Football", "cfb"),
+        League("College Football", "football/college-football", "College Football", "cfb"),
         League("NHL", "hockey/nhl", "Eishockey", "nhl"),
         League("MLB", "baseball/mlb", "Baseball", "mlb"),
         // MR TV 2 (2.0.7): NCAA Division I baseball and softball (ESPN sends every game of the day without a groups filter)
@@ -197,6 +197,17 @@ object SportData {
     }
 
     /** Reads the response of a scoreboard. Unknown or incomplete entries are skipped. */
+    /** Every network name ESPN lists for the event, joined for matching (not only the first). */
+    fun broadcastNames(arr: org.json.JSONArray?): String {
+        if (arr == null) return ""
+        val names = LinkedHashSet<String>()
+        for (i in 0 until arr.length()) {
+            val n = arr.optJSONObject(i)?.optJSONArray("names") ?: continue
+            for (j in 0 until n.length()) n.optString(j).trim().takeIf { it.isNotEmpty() }?.let { names.add(it) }
+        }
+        return names.joinToString(", ")
+    }
+
     fun parse(json: String, l: League): List<Game> {
         val o = JSONObject(json)
         rememberLogo(o, l)
@@ -222,7 +233,7 @@ object SportData {
                 val awayC = cs.firstOrNull { it.optString("homeAway") == "away" } ?: continue
                 val type = e.optJSONObject("status")?.optJSONObject("type")
                 val st = e.optJSONObject("status")
-                val tv = comp.optJSONArray("broadcasts")?.optJSONObject(0)?.optJSONArray("names")?.optString(0).orEmpty()
+                val tv = broadcastNames(comp.optJSONArray("broadcasts"))
                 out.add(Game(
                     e.optString("id", "$i"), l.name, l.catName, parseDate(e.optString("date")), stateOf(type), type?.optString("shortDetail").orEmpty(),
                     team(homeC), team(awayC),
@@ -295,7 +306,7 @@ object SportData {
                         c.optString("id").ifBlank { e.optString("id") + ab }, l.name, l.catName, parseDate(c.optString("date")), stateOf(type),
                         type?.optString("shortDetail").orEmpty(), empty, empty,
                         statusName = type?.optString("name").orEmpty(), venue = circuit, note = SESSION[ab] ?: ab,
-                        tv = c.optJSONArray("broadcasts")?.optJSONObject(0)?.optJSONArray("names")?.optString(0).orEmpty(),
+                        tv = broadcastNames(c.optJSONArray("broadcasts")),
                         group = e.optString("name"), solo = true, title = e.optString("name"), field = field
                     ))
                 } catch (_: Exception) { }

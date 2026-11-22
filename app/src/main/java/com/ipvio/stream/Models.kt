@@ -453,7 +453,7 @@ object M3uParser {
         entries(lines, check, onHeader = { header = it; headCu = CatchupLogic.fromInfo(it, "") }) { e ->
             val kd = classify(e, st, langOf) ?: return@entries
             // MR TV 2 (2.0.10): adult categories (and XX: titles) are never dropped by the language filter
-            if (kd.lang in hidden && !langOf.adult(kd.kind, e.group) && !AdultContent.isAdultName(e.name)) return@entries
+            if (kd.lang in hidden && !langOf.adult(kd.kind, e.group) && !AdultContent.isAdultName(e.name) && !AdultContent.isAdultLang(kd.lang)) return@entries
             val group = pool.of(e.group)
             val q = quality(e.name, e.group)
             when (kd.kind) {
