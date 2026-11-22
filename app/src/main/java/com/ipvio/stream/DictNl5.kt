@@ -28,6 +28,7 @@ Hier erscheinen die zuletzt gestarteten Filme und Serien.¦Hier verschijnen de l
 Auf einem Sender OK gedrückt halten, bei Filmen und Serien auf der Detailseite „Zu Favoriten“ wählen.¦Houd OK ingedrukt op een zender; kies bij films en series op de detailpagina „Naar favorieten”.
 Auf der Seite eines Films oder einer Serie „Meine Liste“ wählen.¦Kies op de pagina van een film of serie „Mijn lijst”.
 Keine Treffer¦Geen resultaten
+Meintest du¦Bedoelde je
 Mit diesen Filtern gibt es hier keine Titel.¦Met deze filters zijn hier geen titels.
 Filter zurücksetzen¦Filter herstellen
 Diese Liste ist noch leer¦Deze lijst is nog leeg

@@ -3,15 +3,20 @@ package com.ipvio.stream
 /** Search index: title lowercased once and without accents/special characters so "Amelie" also finds "Amélie". */
 class SearchIndex(val all: List<Item>) {
     val keys: Array<String> = Array(all.size) { norm(all[it].title) }
+    private val stems: Array<List<String>> = Array(all.size) { tokens(keys[it]) }
+    private val compact: Array<String> = Array(all.size) { stems[it].joinToString(" ") }
     val byId: Map<String, Item> = all.associateBy { it.id }
 
     fun find(q: String): Triple<List<Item>, List<Item>, List<Item>> {
         val n = norm(q)
         val m = ArrayList<Item>(); val s = ArrayList<Item>(); val l = ArrayList<Item>()
         if (n.isEmpty()) return Triple(m, s, l)
-        for (i in all.indices) if (keys[i].contains(n)) {
-            val it = all[i]
-            when (it.kind) { Kind.MOVIE -> m.add(it); Kind.SERIES -> s.add(it); Kind.LIVE -> l.add(it) }
+        val qt = tokens(n)
+        for (i in all.indices) {
+            if (keys[i].contains(n) || (qt.isNotEmpty() && tokenMatch(qt, stems[i]))) {
+                val it = all[i]
+                when (it.kind) { Kind.MOVIE -> m.add(it); Kind.SERIES -> s.add(it); Kind.LIVE -> l.add(it) }
+            }
         }
         // Few hits: forgive typos (movies and series, not channels)
         if (m.size + s.size < FUZZY_BELOW && n.length >= 4) {
@@ -21,7 +26,7 @@ class SearchIndex(val all: List<Item>) {
                 val kind = all[i].kind
                 if (kind == Kind.LIVE) continue
                 val key = keys[i]
-                if (key.length < n.length - k || key.contains(n)) continue
+                if (key.length < n.length - k || key.contains(n) || (qt.isNotEmpty() && tokenMatch(qt, stems[i]))) continue
                 val d = approxDist(n, key)
                 if (d <= k) hits.add(d to i)
             }
@@ -33,12 +38,70 @@ class SearchIndex(val all: List<Item>) {
         return Triple(m, s, l)
     }
 
+    /** Closest title matches when [find] is empty. Movies and series first; cheap one-pass scoring. */
+    fun didYouMean(q: String, limit: Int = 8): List<Item> {
+        val n = norm(q)
+        val qt = tokens(n)
+        val qCompact = if (qt.isNotEmpty()) qt.joinToString(" ") else n
+        if (qCompact.length < 2) return emptyList()
+        val hits = ArrayList<Triple<Int, Int, Int>>() // score, length, index
+        for (i in all.indices) {
+            val kind = all[i].kind
+            if (kind == Kind.LIVE && hits.size >= limit * 3) continue
+            val sc = suggestionScore(qt, stems[i], qCompact, compact[i]) ?: continue
+            val bias = if (kind == Kind.LIVE) 20 else 0
+            hits.add(Triple(sc + bias, compact[i].length, i))
+        }
+        return hits.sortedWith(compareBy({ it.first }, { it.second })).take(limit).map { all[it.third] }
+    }
+
     companion object {
         const val FUZZY_BELOW = 3
         const val FUZZY_MAX = 40
 
         /** Allowed typos per search length: 4–5 characters = 1, from 6 = 2. */
         fun maxErrors(len: Int): Int = if (len >= 6) 2 else 1
+
+        private val STOP = setOf("the", "of", "a", "an", "and", "to", "for")
+        private val SPLIT = Regex("[^a-z0-9]+")
+
+        /** Drop small words and a trailing 's' so "house of dragons" matches "House of the Dragon". */
+        fun stem(w: String): String =
+            if (w.length >= 5 && w.endsWith("s") && !w.endsWith("ss")) w.dropLast(1) else w
+
+        fun tokens(normed: String): List<String> {
+            if (normed.isEmpty()) return emptyList()
+            val out = ArrayList<String>()
+            for (p in normed.split(SPLIT)) {
+                if (p.isEmpty() || p in STOP) continue
+                out.add(stem(p))
+            }
+            return out
+        }
+
+        fun tokenMatch(query: List<String>, title: List<String>): Boolean {
+            if (query.isEmpty() || title.isEmpty()) return false
+            return query.all { qt -> title.any { tt -> tokEq(qt, tt) } }
+        }
+
+        private fun tokEq(a: String, b: String): Boolean {
+            if (a == b) return true
+            val short = if (a.length <= b.length) a else b
+            val long = if (a.length <= b.length) b else a
+            return short.length >= 4 && long.startsWith(short)
+        }
+
+        private fun suggestionScore(qt: List<String>, title: List<String>, qCompact: String, tCompact: String): Int? {
+            if (tCompact.isEmpty()) return null
+            val overlap = if (qt.isEmpty()) 0 else qt.count { q -> title.any { tokEq(q, it) } }
+            if (overlap == 0) {
+                if (qCompact.length < 4) return null
+                val d = approxDist(qCompact, tCompact)
+                return if (d <= maxErrors(qCompact.length) + 1) d + 10 else null
+            }
+            val d = if (overlap == qt.size) 0 else approxDist(qCompact, tCompact)
+            return d - overlap * 3
+        }
 
         /** Smallest distance (insert/delete/replace) between [p] and any place in [t] (Sellers algorithm). */
         fun approxDist(p: String, t: String): Int {

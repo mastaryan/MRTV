@@ -465,12 +465,17 @@ private fun AppContent() {
             // 2.0.12: 18+ or the Live TV Adults row while adults are off or locked
             AdultGate.pending != null -> AdultEnableGate(
                 onEnabled = { val go = AdultGate.pending; AdultGate.clear(); go?.invoke() },
-                onCancel = { AdultGate.clear() }
+                onCancel = { AdultGate.clear() },
+                onNavTab = { id -> AdultGate.clear(); goTab(id) }
             )
             // MR TV 2 (2.0.10): the right PIN unlocks the adult titles for this session and plays the chosen one
-            adultAsk != null -> PinPad("PIN eingeben", "Inhalte für Erwachsene sind mit einer PIN geschützt.", adultErr,
+            adultAsk != null -> BrandedPinScreen(
+                "PIN eingeben", "Inhalte für Erwachsene sind mit einer PIN geschützt.", adultErr,
                 { pin -> if (Parental.unlockSession(ctx, pin)) { val go = adultAsk; adultAsk = null; adultErr = null; go?.invoke() } else adultErr = Parental.pinError() },
-                { adultAsk = null; adultErr = null })
+                { adultAsk = null; adultErr = null },
+                highlightAdults = false,
+                onNavTab = { id -> adultAsk = null; adultErr = null; goTab(id) }
+            )
             p != null -> {
                 val zap = if (p.live || p.archive != null) {
                     val ctxList = ZapContext.list

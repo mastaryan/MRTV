@@ -57,6 +57,15 @@ internal object SearchCache {
     @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(all).also { sug = all to it }
 }
 
+internal class SearchHits(
+    val movies: List<Item>,
+    val series: List<Item>,
+    val live: List<Item>,
+    val didYouMean: List<Item> = emptyList()
+)
+
+private val NO_HITS = SearchHits(emptyList(), emptyList(), emptyList())
+
 /** Search (tab 4): "Recently watched" separated into movies, series and Live TV. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,16 +127,23 @@ fun SearchScreen(
     BackHandler(enabled = inSidebar && tab != 0) { onTab(0) }
 
     val q = SearchState.query.trim()
-    val none = Triple(emptyList<Item>(), emptyList<Item>(), emptyList<Item>())
     // A result always belongs to exactly one input: while still searching it says "Searching …" instead of "No hits"
-    val found by produceState("" to none, q, index) {
+    val found by produceState("" to NO_HITS, q, index) {
         val idx = index ?: return@produceState
-        if (q.length < 2) { value = q to none; return@produceState }
+        if (q.length < 2) { value = q to NO_HITS; return@produceState }
         delay(250)
-        value = q to withContext(Dispatchers.Default) { idx.find(q) }
+        value = q to withContext(Dispatchers.Default) {
+            val (m, s, l) = idx.find(q)
+            val dym = if (m.isEmpty() && s.isEmpty() && l.isEmpty()) idx.didYouMean(q) else emptyList()
+            SearchHits(m, s, l, dym)
+        }
     }
     val searching = q.length >= 2 && found.first != q
-    val (rm0, rs0, rl0) = if (q.length < 2 || searching) none else found.second
+    val hits = if (q.length < 2 || searching) NO_HITS else found.second
+    val rm0 = hits.movies
+    val rs0 = hits.series
+    val rl0 = hits.live
+    val dym0 = hits.didYouMean
     val fl = SearchState.filter
     // Word suggestions for the word being typed
     val sugg = remember(SearchState.query, suggestIdx) { suggestIdx?.suggest(WordSuggest.lastWord(SearchState.query)).orEmpty() }
@@ -141,7 +157,7 @@ fun SearchScreen(
     // The same movie in several versions only once (the source is chosen on the detail page)
     val rmAll: List<Item> = remember(rm0) { PlaylistLogic.firstPerKey(rm0) { it.mk + "|" + it.lang } }
     val rm = if (fl == 0 || fl == 1) rmAll else emptyList()
-    val firstKey = when { rm.isNotEmpty() -> "rm"; rs.isNotEmpty() -> "rs"; rl.isNotEmpty() -> "rl"; else -> "" }
+    val firstKey = when { rm.isNotEmpty() -> "rm"; rs.isNotEmpty() -> "rs"; rl.isNotEmpty() -> "rl"; dym0.isNotEmpty() -> "dym"; else -> "" }
     // Back: in the search field (keyboard already closed) first to the recent searches or hits, otherwise into the sidebar
     BackHandler(enabled = !inSidebar) {
         val target = when {
@@ -203,7 +219,7 @@ fun SearchScreen(
                     }
                     CompositionLocalProvider(LocalSearchFocus provides { focusItem = it }) {
                         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
-                            searchHits(fl, q, searching, rm, rs, rl, hist, cardW, firstKey, firstRes, ctx, onOpen, onBrowse, onTab)
+                            searchHits(fl, q, searching, rm, rs, rl, dym0, hist, cardW, firstKey, firstRes, ctx, onOpen, onBrowse, onTab)
                         }
                     }
                 }
@@ -272,7 +288,7 @@ fun SearchScreen(
                 SearchInfoPanel(preview, Modifier.fillMaxWidth().height(190.dp).padding(start = 24.dp, end = DS.PageX, top = 16.dp))
                 CompositionLocalProvider(LocalSearchFocus provides { focusItem = it }) {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 48.dp)) {
-                        searchHits(fl, q, searching, rm, rs, rl, hist, cardW, firstKey, firstRes, ctx, onOpen, onBrowse, onTab)
+                        searchHits(fl, q, searching, rm, rs, rl, dym0, hist, cardW, firstKey, firstRes, ctx, onOpen, onBrowse, onTab)
                     }
                 }
             }
@@ -550,7 +566,7 @@ private fun SearchInfoPanel(item: Item?, modifier: Modifier) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.searchHits(
     fl: Int, q: String, searching: Boolean,
-    rm: List<Item>, rs: List<Item>, rl: List<Item>, hist: List<Item>,
+    rm: List<Item>, rs: List<Item>, rl: List<Item>, dym: List<Item>, hist: List<Item>,
     cardW: Int, firstKey: String, firstRes: FocusRequester,
     ctx: android.content.Context,
     onOpen: (Item) -> Unit, onBrowse: (BrowseReq) -> Unit, onTab: (Int) -> Unit
@@ -583,9 +599,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchHits(
                     val openS: (Item) -> Unit = { i -> AppSettings.addSearch(ctx, q); onOpen(i) }
                     if (searching) item {
                         Text("Suche …", color = Muted, fontSize = 16.sp, modifier = Modifier.padding(horizontal = DS.PageX, vertical = 16.dp))
-                    } else if (rm.isEmpty() && rs.isEmpty() && rl.isEmpty()) item {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            EmptyState(AIcon.Info, "Keine Treffer", "Prüfe die Schreibweise oder suche nach einem Teil des Titels. Kleine Tippfehler findet die Suche trotzdem.")
+                    } else if (rm.isEmpty() && rs.isEmpty() && rl.isEmpty()) {
+                        if (dym.isEmpty()) item {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                EmptyState(AIcon.Info, "Keine Treffer", "Prüfe die Schreibweise oder suche nach einem Teil des Titels. Kleine Tippfehler findet die Suche trotzdem.")
+                            }
+                        }
+                        if (dym.isNotEmpty()) item(key = "dym") {
+                            SearchRow("Meintest du", dym, cardW, openS, if (firstKey == "dym") firstRes else null) {
+                                AppSettings.addSearch(ctx, q); onBrowse(BrowseReq("Meintest du", dym, S_SORT_AZ))
+                            }
                         }
                     }
                     if (rm.isNotEmpty()) item(key = "rm") {

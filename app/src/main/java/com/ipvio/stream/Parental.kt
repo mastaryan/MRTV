@@ -24,15 +24,16 @@ object Parental {
 
     fun init(c: Context) {
         val p = prefs(c)
-        val established = !p.getString("parental_hash", null).isNullOrEmpty() ||
-            runCatching { PlaylistStore.savedUrl(c) != null }.getOrDefault(false)
+        val pinOn = !p.getString("parental_hash", null).isNullOrEmpty()
+        val established = pinOn || runCatching { PlaylistStore.savedUrl(c) != null }.getOrDefault(false)
         val hide = AdultsLogic.defaultHideAdult(
-            p.contains("parental_hide"), p.getBoolean("parental_hide", false), established
+            p.contains("parental_hide"), p.getBoolean("parental_hide", false), established, pinOn
         )
         hideAdult = hide
-        // Remember the choice so an existing install without a key keeps the old default (on).
-        if (!p.contains("parental_hide")) p.edit().putBoolean("parental_hide", hide).apply()
-        pinSet = !p.getString("parental_hash", null).isNullOrEmpty()
+        // Persist Hide=on when no PIN is set, so an older install that had it off becomes safe.
+        if (!p.contains("parental_hide") || p.getBoolean("parental_hide", false) != hide)
+            p.edit().putBoolean("parental_hide", hide).apply()
+        pinSet = pinOn
         unlocked = false
         sessionUnlocked = false
         version++

@@ -336,7 +336,7 @@ internal fun SelectRow(label: String, value: String, options: List<String>, sele
 
 /** Number pad for the PIN: arrow keys + OK or directly the digit keys of the remote. */
 @Composable
-internal fun PinPad(title: String, hint: String?, error: String?, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
+internal fun PinPad(title: String, hint: String?, error: String?, onSubmit: (String) -> Unit, onCancel: () -> Unit, titleSize: androidx.compose.ui.unit.TextUnit = 22.sp) {
     var pin by remember { mutableStateOf("") }
     val start = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
@@ -359,7 +359,7 @@ internal fun PinPad(title: String, hint: String?, error: String?, onSubmit: (Str
         },
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = Color.White, fontSize = titleSize, fontWeight = FontWeight.Bold)
         if (hint != null) Hint(hint)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             repeat(4) { i ->
@@ -410,6 +410,7 @@ private fun ParentalPage(ctx: Context, onExit: () -> Unit) {
     var step by remember { mutableIntStateOf(if (Parental.pinSet && !Parental.unlocked) 1 else 0) }
     var first by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
+    var revealAfterPin by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { Parental.unlocked = false } }
     // Counting via regex over all titles: in the background, not while drawing
     // MR TV 2 (2.0.9 fix): count from the whole list – the shown one may already miss adult titles (Adults country switch off),
@@ -426,10 +427,14 @@ private fun ParentalPage(ctx: Context, onExit: () -> Unit) {
                 else err = Parental.pinError()
             },
             { onExit() })
-        2 -> PinPad("Neue PIN festlegen", "Wähle eine 4-stellige PIN.", err, { first = it; err = null; step = 3 }, { step = 0 })
+        2 -> PinPad("Neue PIN festlegen", "Wähle eine 4-stellige PIN.", err, { first = it; err = null; step = 3 }, { revealAfterPin = false; step = 0 })
         3 -> PinPad("PIN bestätigen", "Gib die PIN noch einmal ein.", err,
-            { if (it == first) { Parental.setPin(ctx, it); Parental.unlocked = true; err = null; step = 0 } else { err = "Die PINs stimmen nicht überein"; step = 2 } },
-            { step = 0 })
+            { if (it == first) {
+                Parental.setPin(ctx, it); Parental.unlocked = true; err = null
+                if (revealAfterPin) { Parental.setHide(ctx, false); revealAfterPin = false }
+                step = 0
+            } else { err = "Die PINs stimmen nicht überein"; step = 2 } },
+            { step = 2 })
         // MR TV 2 (2.0.9 fix): removing the PIN asks for the current PIN first (with the same wrong-PIN wait)
         4 -> PinPad("PIN eingeben", "Die Jugendschutz-Einstellungen sind mit einer PIN geschützt.", err,
             {
@@ -444,7 +449,11 @@ private fun ParentalPage(ctx: Context, onExit: () -> Unit) {
                 if (Parental.hideAdult) "Ja" else "Nein",
                 listOf("Ja", "Nein"),
                 if (Parental.hideAdult) 0 else 1
-            ) { Parental.setHide(ctx, it == 0) }
+            ) { pick ->
+                if (pick == 0) Parental.setHide(ctx, true)
+                else if (!AdultsLogic.revealNeedsPin(Parental.pinSet)) Parental.setHide(ctx, false)
+                else { revealAfterPin = true; err = null; step = 2 }
+            }
             Hint("Ja blendet die Inhalte für Erwachsene aus. Ist eine PIN gesetzt, bleiben sie in ihrer Kategorie Erwachsene und öffnen sich erst nach der PIN. Nein zeigt sie.")
             if (Parental.hideAdult) Text(if (Parental.pinSet) "Ausgeblendet – mit PIN in der Kategorie Erwachsene gesperrt." else "Ausgeblendet.", color = Accent2, fontSize = 15.sp)
             else Text(if (hiddenCount > 0) "$hiddenCount Einträge in deiner Playlist sind sichtbar." else "Kein Erwachsenen-Inhalt erkannt.", color = Muted, fontSize = 15.sp)

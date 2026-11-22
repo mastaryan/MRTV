@@ -6,14 +6,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,6 +31,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,8 +92,68 @@ fun AdultUnlockWarn(onOk: () -> Unit) {
     }
 }
 
+/**
+ * Full-screen Enter / Set PIN for the 18+ path (and other full-screen PIN prompts).
+ * The side menu stays visible, the pad sits on the left with safe margins, and the
+ * clean MR TV logo is large and centered to its right. On a narrow screen the logo
+ * is dropped so the pad stays fully visible.
+ */
 @Composable
-fun AdultEnableGate(onEnabled: () -> Unit, onCancel: () -> Unit) {
+fun BrandedPinScreen(
+    title: String,
+    hint: String?,
+    error: String?,
+    onSubmit: (String) -> Unit,
+    onCancel: () -> Unit,
+    showRail: Boolean = true,
+    highlightAdults: Boolean = false,
+    onNavTab: ((Int) -> Unit)? = null,
+) {
+    val sideFocus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(Bg).testTag("adult-pin-screen")) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .then(if (showRail) Modifier.sidebarPad() else Modifier)
+                .padding(start = DS.PageX, end = DS.PageX, top = DS.PageY + 12.dp, bottom = DS.PageY)
+        ) {
+            val showLogo = maxWidth >= 560.dp
+            val logo = minOf(maxWidth.value * 0.28f, maxHeight.value * 0.5f, 280f).dp
+            // On a large TV the pad is fixed-dp and would look tiny; scale its density so layout grows with it.
+            val padScale = (maxWidth.value / 900f).coerceIn(1f, 1.5f)
+            val base = LocalDensity.current
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(Modifier.testTag("adult-pin-pad")) {
+                    CompositionLocalProvider(LocalDensity provides Density(base.density * padScale, base.fontScale * padScale)) {
+                        PinPad(title, hint, error, onSubmit, onCancel, titleSize = 32.sp)
+                    }
+                }
+                if (showLogo) {
+                    BrandMark(Modifier.padding(start = 56.dp).size(logo).testTag("adult-pin-logo"))
+                }
+            }
+        }
+        if (showRail) {
+            val railTab = if (highlightAdults) MenuLogic.ADULTS else -1
+            Sidebar(
+                railTab,
+                { id ->
+                    if (id == MenuLogic.ADULTS && highlightAdults) Unit
+                    else (onNavTab ?: { onCancel() }).invoke(id)
+                },
+                Modifier.align(SidebarPrefs.align()),
+                sideFocus
+            ) { }
+        }
+    }
+}
+
+@Composable
+fun AdultEnableGate(onEnabled: () -> Unit, onCancel: () -> Unit, onNavTab: ((Int) -> Unit)? = null) {
     val ctx = LocalContext.current
     var step by remember { mutableIntStateOf(if (Parental.pinSet) 1 else 2) }
     var first by remember { mutableStateOf("") }
@@ -98,26 +164,32 @@ fun AdultEnableGate(onEnabled: () -> Unit, onCancel: () -> Unit) {
         return
     }
     when (step) {
-        1 -> PinPad(
+        1 -> BrandedPinScreen(
             "PIN eingeben", "Inhalte für Erwachsene sind mit einer PIN geschützt.", err,
             { pin ->
                 if (Parental.unlockSession(ctx, pin)) { AdultGate.enable(ctx); err = null; warn = true }
                 else err = Parental.pinError()
             },
-            onCancel
+            onCancel,
+            highlightAdults = true,
+            onNavTab = onNavTab
         )
-        2 -> PinPad(
+        2 -> BrandedPinScreen(
             "Neue PIN festlegen", "Wähle eine 4-stellige PIN.", err,
             { first = it; err = null; step = 3 },
-            onCancel
+            onCancel,
+            highlightAdults = true,
+            onNavTab = onNavTab
         )
-        else -> PinPad(
+        else -> BrandedPinScreen(
             "PIN bestätigen", "Gib die PIN noch einmal ein.", err,
             { pin ->
                 if (pin == first) { Parental.setPin(ctx, pin); AdultGate.enable(ctx); err = null; warn = true }
                 else { err = "Die PINs stimmen nicht überein"; step = 2 }
             },
-            { step = 2 }
+            { step = 2 },
+            highlightAdults = true,
+            onNavTab = onNavTab
         )
     }
 }

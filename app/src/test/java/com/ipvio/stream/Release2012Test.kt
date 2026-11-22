@@ -54,10 +54,13 @@ class Release2012Test {
     }
 
     @Test fun defaultHide_offForNewInstall_keepsExisting() {
-        assertTrue("new install starts with adults off", AdultsLogic.defaultHideAdult(false, false, false))
-        assertFalse("existing install without a saved key keeps adults on", AdultsLogic.defaultHideAdult(false, false, true))
-        assertTrue("saved Hide=Yes is kept", AdultsLogic.defaultHideAdult(true, true, true))
-        assertFalse("saved Hide=No is kept", AdultsLogic.defaultHideAdult(true, false, false))
+        assertTrue("new install starts hidden", AdultsLogic.defaultHideAdult(false, false, false))
+        assertTrue("existing install without a PIN stays hidden", AdultsLogic.defaultHideAdult(false, false, true))
+        assertTrue("saved Hide=Yes is kept when a PIN is set", AdultsLogic.defaultHideAdult(true, true, true, pinSet = true))
+        assertTrue("saved Hide=No is forced on when no PIN is set", AdultsLogic.defaultHideAdult(true, false, false))
+        assertFalse("saved Hide=No is kept when a PIN is set", AdultsLogic.defaultHideAdult(true, false, true, pinSet = true))
+        assertTrue(AdultsLogic.revealNeedsPin(false))
+        assertFalse(AdultsLogic.revealNeedsPin(true))
     }
 
     @Test fun railIds_alwaysPutsAdultsUnderFavorites() {

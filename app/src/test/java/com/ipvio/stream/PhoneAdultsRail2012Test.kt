@@ -317,19 +317,20 @@ class PhoneAdultsRail2012Test {
         assertFalse(Parental.hideAdult)
     }
 
-    @Test fun parentalInit_newInstallHides_existingKeepsOn() {
+    @Test fun parentalInit_newInstallHides_existingWithoutPinAlsoHides() {
         ctx.getSharedPreferences(Profiles.scopedName("ipvio_general", Profiles.active), 0)
             .edit().remove("parental_hide").remove("parental_hash").remove("parental_salt").commit()
         PlaylistStore.lists.clear()
         ctx.getSharedPreferences("ipvio", 0).edit().remove("lists").remove("lists_enc").remove("url").commit()
         Parental.init(ctx)
-        assertTrue("new install: adults off", Parental.hideAdult)
+        assertTrue("new install: hidden", Parental.hideAdult)
 
-        ctx.getSharedPreferences("ipvio_general", 0).edit().remove("parental_hide").commit()
-        // an existing install already has a saved (dummy) playlist
+        ctx.getSharedPreferences("ipvio_general", 0).edit().remove("parental_hide").putBoolean("parental_hide", false).commit()
+        // an existing install already has a saved (dummy) playlist, but no PIN
         PlaylistStore.lists.clear()
         PlaylistStore.lists.add(PL("test", "http://example.invalid/playlist"))
         Parental.init(ctx)
-        assertFalse("existing install without a Hide key keeps adults on", Parental.hideAdult)
+        assertTrue("existing install without a PIN is made safe (hidden)", Parental.hideAdult)
+        assertFalse(Parental.pinSet)
     }
 }

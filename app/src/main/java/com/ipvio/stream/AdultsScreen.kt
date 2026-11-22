@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
  * Pure rules for the 2.0.12 Adults left-menu entry and Live TV Adults row (Android-free, unit tested).
  * The 18+ rail item always shows. The Live TV Adults row shows whenever the playlist has adult
  * titles, including when Hide adult is on or no PIN is set. Hide adult is the on/off switch for
- * the titles themselves (off by default on a new install). Tapping 18+ or the Adults row while
+ * the titles themselves (on by default, including when no PIN is set). Tapping 18+ or the Adults row while
  * they are off or locked asks for the PIN, or walks through setting one up; a correct PIN turns
  * adults on and opens the category. Adults never appear in Home, Recently Added or All.
  */
@@ -37,9 +37,18 @@ object AdultsLogic {
     /** Hide / PIN no longer hide the 18+ item or the Adults row; kept for older tests and call sites. */
     fun showEntry(hideAdult: Boolean, pinSet: Boolean, hasAdults: Boolean): Boolean = hasAdults
 
-    /** New install (no saved Hide key, no existing login/PIN/playlist): adults start off. */
-    fun defaultHideAdult(hasStoredHide: Boolean, storedHide: Boolean, establishedInstall: Boolean): Boolean =
-        if (hasStoredHide) storedHide else !establishedInstall
+    /**
+     * Hide is on whenever no PIN is set (new install and existing install without a PIN).
+     * With a PIN, a saved Hide choice is kept; if there is no saved key, Hide starts on.
+     * [establishedInstall] is kept so existing call sites still compile.
+     */
+    fun defaultHideAdult(hasStoredHide: Boolean, storedHide: Boolean, establishedInstall: Boolean, pinSet: Boolean = false): Boolean {
+        if (!pinSet) return true
+        return if (hasStoredHide) storedHide else true
+    }
+
+    /** Turning protected content back on always needs a PIN; if none exists, one must be created first. */
+    fun revealNeedsPin(pinSet: Boolean): Boolean = !pinSet
 
     /** Tapping 18+ or the Adults row needs a PIN (or a new PIN) while Hide is on. */
     fun needsUnlock(hideAdult: Boolean): Boolean = hideAdult
