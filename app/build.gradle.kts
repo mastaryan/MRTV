@@ -65,7 +65,7 @@ android {
         versionCode = 13
         versionName = "2.0.12"
         // Name unter dem Symbol; der Debug-Build überschreibt ihn (siehe buildTypes)
-        manifestPlaceholders["appLabel"] = "MR TV 2"
+        manifestPlaceholders["appLabel"] = "MR TV"
         // In-app updater: small JSON file on watchmrtv.com ({"versionCode":2,"versionName":"1.0.1","apk":"MRTV2-1.0.1.apk","notes":"..."}).
         buildConfigField("String", "UPDATE_URL", "\"https://watchmrtv.com/mrtv2-version.json\"")
 
@@ -100,7 +100,7 @@ android {
         // nicht überschrieben wird. Beide Apps lassen sich parallel installieren (eigene Daten, eigener Name).
         debug {
             applicationIdSuffix = ".test"
-            manifestPlaceholders["appLabel"] = "MR TV 2 Test"
+            manifestPlaceholders["appLabel"] = "MR TV Test"
         }
         release {
             if (hasKeystore) signingConfig = signingConfigs.getByName("release")

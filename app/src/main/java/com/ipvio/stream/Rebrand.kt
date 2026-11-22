@@ -8,7 +8,7 @@ package com.ipvio.stream
  * (see Lang.tr, PhoneImport/RemoteLogic tr), so upstream updates merge without conflicts.
  */
 object Rebrand {
-    const val APP_NAME = "MR TV 2"
+    const val APP_NAME = "MR TV"
     const val SHORT_NAME = "MR TV"
     const val WEBSITE = "https://watchmrtv.com"
 
