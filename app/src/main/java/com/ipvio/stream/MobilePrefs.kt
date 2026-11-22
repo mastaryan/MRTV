@@ -105,6 +105,10 @@ object OrientationLogic {
 @Composable
 fun touchMin(v: Float = 48f): Dp = if (!MobilePrefs.mobile) 0.dp else realDp(v)
 
+/** Design height on TV; on phones at least [touchMin] so the control stays tappable. */
+@Composable
+fun touchH(design: Dp): Dp = TouchTarget.height(design.value, MobilePrefs.mobile, touchMin().value).dp
+
 /** [v] real (screen) dp expressed in the current, scaled density. */
 @Composable
 fun realDp(v: Float): Dp {
@@ -112,3 +116,10 @@ fun realDp(v: Float): Dp {
     val real = LocalContext.current.resources.displayMetrics.density
     return (v * real / scaled).dp
 }
+
+/** Pure size math used by [touchH] (unit-tested). */
+object TouchTarget {
+    fun height(designDp: Float, mobile: Boolean, minDp: Float = 48f): Float =
+        if (!mobile) designDp else maxOf(designDp, minDp)
+}
+

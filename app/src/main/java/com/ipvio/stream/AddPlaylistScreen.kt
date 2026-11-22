@@ -485,7 +485,8 @@ private fun LoginField(
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                     onNext = { onNext() },
                     onGo = { if (!mobile) returnToBox = true; onGo() },
-                    onDone = { if (!mobile) returnToBox = true; onGo() }
+                    onDone = { if (!mobile) returnToBox = true; onGo() },
+                    onSearch = { if (!mobile) returnToBox = true; onGo() }
                 ),
                 modifier = Modifier.fillMaxWidth()
                     .focusRequester(textReq)

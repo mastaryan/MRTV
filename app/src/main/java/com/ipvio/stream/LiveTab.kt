@@ -581,7 +581,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         Text(raw = true, text = market.states.joinToString(", ") + " · " + Lang.tr("Rang") + " " + market.rank, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (sel == "SEARCH") Field(query, { query = it.take(40) }, "Sendername eingeben", Modifier.padding(bottom = 12.dp), inner = Modifier.focusRequester(searchReq))
+                if (sel == "SEARCH") Field(query, { query = it.take(40) }, "Sendername eingeben", Modifier.padding(bottom = 12.dp), inner = Modifier.focusRequester(searchReq), imeAction = androidx.compose.ui.text.input.ImeAction.Search)
                 val favCities = if (sel == FAV_CAT) savedMkts else emptyList()
                 if (sel == LocalsKeys.PICKER && catalog != null) LocalsPicker(catalog, localsState, { park(); localsState = it }, { park(); openMarket(it) }, firstChan, onSaved = { m, now -> savedToast(m, now) })
                 else if (list.isEmpty() && favCities.isEmpty()) EmptyState(

@@ -192,10 +192,11 @@ fun Field(
     modifier: Modifier = Modifier, inner: Modifier = Modifier, password: Boolean = false,
     /** Digits only (number keyboard), e.g. "go to episode". */
     number: Boolean = false,
-    /** "Done" on the on-screen keyboard. */
+    /** "Done" / "Search" on the on-screen keyboard. */
     onDone: (() -> Unit)? = null,
     /** Start in edit mode right away (keyboard opens without pressing OK first). */
-    autoOpen: Boolean = false
+    autoOpen: Boolean = false,
+    imeAction: ImeAction = ImeAction.Done
 ) {
     var f by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(autoOpen) }
@@ -205,6 +206,17 @@ fun Field(
     val textReq = remember { FocusRequester() }
     val fm = LocalFocusManager.current
     val kb = LocalSoftwareKeyboardController.current
+    fun submitIme() {
+        onDone?.invoke()
+        kb?.hide()
+        if (MobilePrefs.mobile) {
+            editing = false
+            fm.clearFocus()
+        } else {
+            returnToBox = true
+            editing = false
+        }
+    }
     LaunchedEffect(editing) {
         if (editing) {
             runCatching { textReq.requestFocus() }
@@ -235,14 +247,15 @@ fun Field(
             textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
             cursorBrush = SolidColor(Accent2),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done)
-                else KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                onDone?.invoke()
-                kb?.hide()
-                returnToBox = true
-                editing = false
-            }),
+            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction)
+                else KeyboardOptions(imeAction = imeAction),
+            // IME Search/Go/Done must never moveFocus into a lazy list/grid (ANR on phones). D-pad Up/Down still can.
+            keyboardActions = KeyboardActions(
+                onDone = { submitIme() },
+                onSearch = { submitIme() },
+                onGo = { submitIme() },
+                onSend = { submitIme() }
+            ),
             modifier = Modifier.fillMaxWidth()
                 .focusRequester(textReq)
                 .onFocusChanged {

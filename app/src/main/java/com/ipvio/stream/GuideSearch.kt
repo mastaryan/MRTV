@@ -87,7 +87,7 @@ fun GuideSearchDialog(channels: List<Item>, onPick: (Item) -> Unit, onClose: () 
                 firstKey = kbFirst, onFocusChange = {}, onRight = { false }
             )
             androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(q, { q = it.take(40) }, "Sender oder Sendung", inner = Modifier.focusRequester(fr), autoOpen = false)
+            Field(q, { q = it.take(40) }, "Sender oder Sendung", inner = Modifier.focusRequester(fr), autoOpen = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search)
             if (q.isNotBlank() && hits.isEmpty()) Text("Keine Treffer", color = Muted, fontSize = 15.sp)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(hits) { _, h ->

@@ -67,7 +67,7 @@ fun HeaderBar(
     areaTab: Int = -1
 ) {
     Row(
-        modifier.fillMaxWidth().padding(start = dpx(38), end = dpx(36), top = dpx(14)).height(dpx(52)),
+        modifier.fillMaxWidth().padding(start = dpx(38), end = dpx(36), top = dpx(14)).height(touchH(dpx(52))),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SearchPill(if (tabs.isEmpty()) 467 else 330, onSearch)
@@ -103,8 +103,9 @@ fun HeaderBar(
 private fun SearchPill(w: Int, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
+    // On phones: at least 48 real dp and the whole pill is the touch target (status-bar inset is applied at the root).
     Row(
-        Modifier.width(dpx(w)).height(dpx(50)).clip(shape)
+        Modifier.width(dpx(w)).height(touchH(dpx(50))).clip(shape)
             .background(if (f) DS.FocusFill else Color(0xCC0E0E12))
             .border(1.dp, if (f) DS.FocusFill else Color(0x33FFFFFF), shape)
             .onFocusChanged { f = it.isFocused }

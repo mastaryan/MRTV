@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,9 +92,13 @@ fun SearchScreen(
     var focusItem by remember { mutableStateOf<Item?>(null) }
     // When opening the search go straight to the search field (not when returning from a detail page: then to the chosen title).
     // Only stop when the field REALLY has the focus – the sidebar still holds it briefly when switching.
+    // On phones Field(autoOpen) focuses the text field and shows the keyboard; don't steal that back to the box.
+    val openIme = MobilePrefs.mobile && LastFocus.pending == null
+    val useDeviceKb = AppSettings.systemKeyboard || MobilePrefs.mobile
     LaunchedEffect(Unit) {
         if (LastFocus.pending != null) return@LaunchedEffect
         AppNav.focusTab = -1
+        if (openIme) return@LaunchedEffect
         repeat(20) {
             delay(100)
             if (fieldFocused) return@LaunchedEffect
@@ -167,13 +172,16 @@ fun SearchScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SEARCH_FILTERS.forEachIndexed { i, name -> MiniChip(name, SearchState.filter == i) { SearchState.filter = i } }
                 }
-                if (AppSettings.systemKeyboard) {
-                    // The device's own keyboard (e.g. Gboard) in a normal text field: OK or a tap opens it
+                if (useDeviceKb) {
+                    // The device's own keyboard (e.g. Gboard) in a normal text field: OK or a tap opens it.
+                    // On phones always use this and open the keyboard as soon as search is opened.
                     Field(
                         SearchState.query, { SearchState.query = it.take(60) }, "Filme, Serien oder Sender suchen…",
                         Modifier.fillMaxWidth(),
                         inner = Modifier.focusRequester(ContentFocus.req).onFocusChanged { fieldFocused = it.isFocused || it.hasFocus },
-                        onDone = { SearchState.query.trim().takeIf { it.length >= 2 }?.let { AppSettings.addSearch(ctx, it) } }
+                        onDone = { SearchState.query.trim().takeIf { it.length >= 2 }?.let { AppSettings.addSearch(ctx, it) } },
+                        autoOpen = openIme,
+                        imeAction = ImeAction.Search
                     )
                 } else {
                 QueryBox(SearchState.query, Modifier.fillMaxWidth())

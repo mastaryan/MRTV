@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
@@ -422,7 +425,10 @@ private fun AppContent() {
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Bg).fitScreenInset(playing == null)) {
+    // Phones (API 35+ draws edge-to-edge): keep content below the status bar. TV layout is unchanged.
+    val mobileStatus = if (MobilePrefs.mobile && playing == null)
+        Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier
+    BoxWithConstraints(Modifier.fillMaxSize().background(Bg).fitScreenInset(playing == null).then(mobileStatus)) {
         // Scale of the design from the available width (see Design)
         val dk = maxWidth.value / Design.WIDTH
         SideEffect { if (Design.k != dk) Design.k = dk }
