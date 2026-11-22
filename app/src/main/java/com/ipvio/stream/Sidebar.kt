@@ -222,34 +222,33 @@ fun Sidebar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier, activeFocus: Foc
     val expanded = (focusIn && !ViewLive.active) || SidebarPrefs.labels
     val fm = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val chans = PlaylistStore.channels
-    val hasAdults = remember(chans, Parental.version, LiveCats.version) {
-        AdultsLogic.hasAdults(PlaylistStore.unfilteredChannels().ifEmpty { chans })
-    }
-    val showAdults = AdultsLogic.showEntry(Parental.hideAdult, Parental.pinSet, hasAdults)
-    val visible = MenuLogic.railIds(AppSettings.menuOrder.toList(), AppSettings.menuHidden.toList(), showAdults)
+    val visible = MenuLogic.railIds(AppSettings.menuOrder.toList(), AppSettings.menuHidden.toList())
     val activeVisible = tab in visible
     // Back into the content: the direction away from the bar
     val outKey = when (pos) { SidebarPrefs.RIGHT -> Key.DirectionLeft; SidebarPrefs.TOP -> Key.DirectionDown; else -> Key.DirectionRight }
     val onPick: (Int) -> Unit = { id ->
-        AppNav.focusTab = id
-        HeaderFocus.returnTo = null
-        onTab(id)
-        scope.launch {
-            delay(200)
-            // As long as the sidebar still has the focus, keep trying: first the content's target,
-            // then "into the content". A single attempt fails if the list is still loading.
-            var n = 0
-            while (focusIn && n < 14) {
-                val ok = ContentFocus.tab == id && runCatching { ContentFocus.req.requestFocus() }.getOrDefault(false)
-                if (ok) AppNav.focusTab = -1
-                if (!ok && n >= 4) runCatching {
-                    fm.moveFocus(when (pos) { SidebarPrefs.RIGHT -> FocusDirection.Left; SidebarPrefs.TOP -> FocusDirection.Down; else -> FocusDirection.Right })
+        val go = {
+            AppNav.focusTab = id
+            HeaderFocus.returnTo = null
+            onTab(id)
+            scope.launch {
+                delay(200)
+                // As long as the sidebar still has the focus, keep trying: first the content's target,
+                // then "into the content". A single attempt fails if the list is still loading.
+                var n = 0
+                while (focusIn && n < 14) {
+                    val ok = ContentFocus.tab == id && runCatching { ContentFocus.req.requestFocus() }.getOrDefault(false)
+                    if (ok) AppNav.focusTab = -1
+                    if (!ok && n >= 4) runCatching {
+                        fm.moveFocus(when (pos) { SidebarPrefs.RIGHT -> FocusDirection.Left; SidebarPrefs.TOP -> FocusDirection.Down; else -> FocusDirection.Right })
+                    }
+                    delay(100)
+                    n++
                 }
-                delay(100)
-                n++
             }
+            Unit
         }
+        if (id == MenuLogic.ADULTS) AdultGate.request(go) else go()
     }
     val group = Modifier
         .focusProperties { enterTo { if (activeVisible) activeFocus else FocusRequester.Default } }
@@ -307,14 +306,18 @@ fun Sidebar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier, activeFocus: Foc
         ) {
             Box(Modifier.padding(start = dpx(6)).size(dpx(48)), contentAlignment = Alignment.Center) { BrandMark(Modifier.fillMaxSize()) }
             Spacer(Modifier.height(dpx(34)))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(dpx(10))) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("nav-rail"), verticalArrangement = Arrangement.spacedBy(dpx(10))) {
                 visible.forEach { id ->
                     SideItem(id, MENU_LABELS[id], id == tab, expanded, if (id == tab) Modifier.focusRequester(activeFocus) else Modifier) { onPick(id) }
                 }
             }
-            // At the very bottom: phone search (QR code), so you can type on the phone instead of with the remote
-            Spacer(Modifier.weight(1f))
-            if (Rebrand.PHONE_SEARCH) PhoneSearchItem(expanded, Modifier.padding(bottom = dpx(22)))
+            // At the very bottom: phone search (QR code), so you can type on the phone instead of with the remote.
+            // The leftover weight spacer is only needed when that button exists; otherwise it steals half the
+            // rail height on a short Fold cover in landscape and can push 18+ off the screen.
+            if (Rebrand.PHONE_SEARCH) {
+                Spacer(Modifier.weight(1f))
+                PhoneSearchItem(expanded, Modifier.padding(bottom = dpx(22)))
+            }
         }
     }
 }

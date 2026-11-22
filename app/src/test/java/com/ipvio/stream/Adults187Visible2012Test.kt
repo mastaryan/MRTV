@@ -162,7 +162,9 @@ class Adults187Visible2012Test {
         Parental.clearPin(ctx)
         Parental.setHide(ctx, true)
         val hidden = PlaylistStore.shownOf(items)
-        assertEquals("Hide on and no PIN still removes adults", 0, AdultsLogic.adultLive(hidden).size)
-        assertFalse(AdultsLogic.showEntry(true, false, AdultsLogic.hasAdultLive(items)))
+        assertEquals("Hide on and no PIN still removes adults from the shown list", 0, AdultsLogic.adultLive(hidden).size)
+        assertTrue("the Adults row still shows when Hide is on and no PIN is set",
+            AdultsLogic.showLiveRow(AdultsLogic.hasAdultLive(items)))
+        assertEquals(187, AdultsLogic.adultLiveForNav(hidden, items).size)
     }
 }

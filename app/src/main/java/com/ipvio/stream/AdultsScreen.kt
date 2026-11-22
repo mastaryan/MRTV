@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -21,16 +20,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 
 /**
- * Pure rules for the 2.0.12 Adults left-menu entry (Android-free, unit tested).
- * Hidden when Hide adult content is on and no PIN is set, or when the playlist has no adult titles.
- * With a PIN set, the entry stays visible (titles play after the PIN). Adults stays last in the Live TV category list.
+ * Pure rules for the 2.0.12 Adults left-menu entry and Live TV Adults row (Android-free, unit tested).
+ * The 18+ rail item always shows. The Live TV Adults row shows whenever the playlist has adult
+ * titles, including when Hide adult is on or no PIN is set. Hide adult is the on/off switch for
+ * the titles themselves (off by default on a new install). Tapping 18+ or the Adults row while
+ * they are off or locked asks for the PIN, or walks through setting one up; a correct PIN turns
+ * adults on and opens the category. Adults never appear in Home, Recently Added or All.
  */
 object AdultsLogic {
     /** Built-in Live TV (and Movies) left-list key: one top-level Adults row, never a collapsed country. */
     const val KEY = "ADULTS"
 
-    fun showEntry(hideAdult: Boolean, pinSet: Boolean, hasAdults: Boolean): Boolean =
-        hasAdults && (!hideAdult || pinSet)
+    /** The Live TV Adults row: show it whenever adult live titles exist, whatever the Hide / PIN state. */
+    fun showLiveRow(hasAdults: Boolean): Boolean = hasAdults
+
+    /** Hide / PIN no longer hide the 18+ item or the Adults row; kept for older tests and call sites. */
+    fun showEntry(hideAdult: Boolean, pinSet: Boolean, hasAdults: Boolean): Boolean = hasAdults
+
+    /** New install (no saved Hide key, no existing login/PIN/playlist): adults start off. */
+    fun defaultHideAdult(hasStoredHide: Boolean, storedHide: Boolean, establishedInstall: Boolean): Boolean =
+        if (hasStoredHide) storedHide else !establishedInstall
+
+    /** Tapping 18+ or the Adults row needs a PIN (or a new PIN) while Hide is on. */
+    fun needsUnlock(hideAdult: Boolean): Boolean = hideAdult
 
     /** Hide-adult is the only switch that may remove adult titles. A PIN (or Hide off) keeps them visible but locked. */
     fun parentalAllows(hideAdult: Boolean, pinSet: Boolean): Boolean = !hideAdult || pinSet
@@ -42,6 +54,12 @@ object AdultsLogic {
     fun hasAdults(items: List<Item>): Boolean = items.any { AdultContent.isAdult(it) }
     fun hasAdultLive(items: List<Item>): Boolean = items.any { it.kind == Kind.LIVE && AdultContent.isAdult(it) }
     fun adultLive(items: List<Item>): List<Item> = items.filter { it.kind == Kind.LIVE && AdultContent.isAdult(it) }
+
+    /** Count / list for the Adults row: use the shown list, or the unfiltered list when Hide has removed them. */
+    fun adultLiveForNav(shown: List<Item>, unfiltered: List<Item>): List<Item> {
+        val a = adultLive(shown)
+        return if (a.isNotEmpty()) a else adultLive(unfiltered)
+    }
 
     fun isAdultSectionKey(key: String): Boolean {
         if (key == KEY || key == LiveCats.HEADER_PREFIX + LiveCats.ADULT) return true
@@ -96,8 +114,6 @@ object AdultsLogic {
 fun AdultsScreen(all: List<Item>, onOpen: (Item) -> Unit, onTab: (Int) -> Unit) {
     SideEffect { ContentFocus.tab = MenuLogic.ADULTS }
     val data = remember(all, Parental.version) { AdultsLogic.sections(all) }
-    val show = AdultsLogic.showEntry(Parental.hideAdult, Parental.pinSet, !data.isEmpty())
-    LaunchedEffect(show) { if (!show) onTab(MenuLogic.LIVE) }
     val liveAll = data.liveAll
     val firstMovie = data.movies.keys.firstOrNull()
     val firstSeries = data.series.keys.firstOrNull()

@@ -343,9 +343,13 @@ private fun AppContent() {
     }
     fun goTab(id: Int) {
         if (id == MenuLogic.EPG) { openEpg(); return }
-        tab = id; CatMemory.reset()
-        CrashReporter.screen(MENU_LABELS.getOrElse(id) { "tab $id" })
-        jumpTick++
+        val go = {
+            tab = id; CatMemory.reset()
+            CrashReporter.screen(MENU_LABELS.getOrElse(id) { "tab $id" })
+            jumpTick++
+            Unit
+        }
+        if (id == MenuLogic.ADULTS) AdultGate.request(go) else go()
     }
 
     val open: (Item) -> Unit = { i ->
@@ -458,6 +462,11 @@ private fun AppContent() {
             if (SportAlerts.focusBack > 0 && playing == null) { kotlinx.coroutines.delay(60); runCatching { ContentFocus.req.requestFocus() } }
         }
         when {
+            // 2.0.12: 18+ or the Live TV Adults row while adults are off or locked
+            AdultGate.pending != null -> AdultEnableGate(
+                onEnabled = { val go = AdultGate.pending; AdultGate.clear(); go?.invoke() },
+                onCancel = { AdultGate.clear() }
+            )
             // MR TV 2 (2.0.10): the right PIN unlocks the adult titles for this session and plays the chosen one
             adultAsk != null -> PinPad("PIN eingeben", "Inhalte für Erwachsene sind mit einer PIN geschützt.", adultErr,
                 { pin -> if (Parental.unlockSession(ctx, pin)) { val go = adultAsk; adultAsk = null; adultErr = null; go?.invoke() } else adultErr = Parental.pinError() },

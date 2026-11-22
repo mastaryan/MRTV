@@ -40,12 +40,33 @@ class Release2012Test {
     }
 
     @Test fun showEntry_hideAndPinRules() {
+        // The Adults row and 18+ item stay visible whenever adult titles exist, even if Hide is on.
         assertTrue(AdultsLogic.showEntry(hideAdult = false, pinSet = false, hasAdults = true))
         assertTrue(AdultsLogic.showEntry(hideAdult = false, pinSet = true, hasAdults = true))
-        assertFalse(AdultsLogic.showEntry(hideAdult = true, pinSet = false, hasAdults = true))
+        assertTrue(AdultsLogic.showEntry(hideAdult = true, pinSet = false, hasAdults = true))
         assertTrue(AdultsLogic.showEntry(hideAdult = true, pinSet = true, hasAdults = true))
         assertFalse(AdultsLogic.showEntry(hideAdult = false, pinSet = false, hasAdults = false))
         assertFalse(AdultsLogic.showEntry(hideAdult = true, pinSet = true, hasAdults = false))
+        assertTrue(AdultsLogic.showLiveRow(true))
+        assertFalse(AdultsLogic.showLiveRow(false))
+        assertTrue(AdultsLogic.needsUnlock(true))
+        assertFalse(AdultsLogic.needsUnlock(false))
+    }
+
+    @Test fun defaultHide_offForNewInstall_keepsExisting() {
+        assertTrue("new install starts with adults off", AdultsLogic.defaultHideAdult(false, false, false))
+        assertFalse("existing install without a saved key keeps adults on", AdultsLogic.defaultHideAdult(false, false, true))
+        assertTrue("saved Hide=Yes is kept", AdultsLogic.defaultHideAdult(true, true, true))
+        assertFalse("saved Hide=No is kept", AdultsLogic.defaultHideAdult(true, false, false))
+    }
+
+    @Test fun railIds_alwaysPutsAdultsUnderLiveTv() {
+        val hidden = listOf(MenuLogic.SEARCH, MenuLogic.EPG, MenuLogic.ADULTS)
+        val ids = MenuLogic.railIds(MenuLogic.DEFAULT_ORDER, hidden)
+        assertTrue(MenuLogic.ADULTS in ids)
+        assertEquals(MenuLogic.LIVE, ids[ids.indexOf(MenuLogic.ADULTS) - 1])
+        val bare = MenuLogic.railIds(listOf(MenuLogic.HOME, MenuLogic.SETTINGS), emptyList())
+        assertEquals(listOf(MenuLogic.HOME, MenuLogic.SETTINGS, MenuLogic.ADULTS), bare)
     }
 
     @Test fun sections_collectsLiveAndVod_skipsOtherChannels() {

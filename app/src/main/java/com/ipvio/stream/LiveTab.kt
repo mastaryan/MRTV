@@ -159,8 +159,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         LiveCats.sections(visible, genres)
     }
     var expanded by remember { mutableStateOf(LiveCatsUi.initialExpanded(sections, sel)) }
-    val showAdultCat = AdultsLogic.showEntry(
-        Parental.hideAdult, Parental.pinSet,
+    val showAdultCat = AdultsLogic.showLiveRow(
         AdultsLogic.hasAdultLive(live) || AdultsLogic.hasAdultLive(PlaylistStore.unfilteredChannels())
     )
     val names = LiveNavKeys.categoryKeys(
@@ -220,7 +219,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         sel == LocalsKeys.PICKER -> emptyList()
         market != null -> marketList
         sel == "ALL" -> liveVis
-        sel == AdultsLogic.KEY -> AdultsLogic.adultLive(liveShown)
+        sel == AdultsLogic.KEY -> AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels())
         sel == "SEARCH" -> searchRes
         sel == "HOME" -> emptyList()
         LiveCats.isVirtualKey(sel) -> genres[sel].orEmpty()
@@ -401,15 +400,19 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         return@itemsIndexed
                     }
                     if (n == AdultsLogic.KEY) {
+                        val adultList = AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels())
+                        fun openAdults() {
+                            AdultGate.request { sel = AdultsLogic.KEY; opened() }
+                        }
                         CatRow(
-                            Lang.tr("Erwachsene"), AdultsLogic.adultLive(liveShown).size, sel == AdultsLogic.KEY,
+                            Lang.tr("Erwachsene"), adultList.size, sel == AdultsLogic.KEY,
                             (if (sel == AdultsLogic.KEY) Modifier.focusRequester(ContentFocus.req) else Modifier)
                                 .testTag("live-cat-adults"),
-                            onFocus = { sel = AdultsLogic.KEY },
-                            onRight = { opened() },
+                            onFocus = { if (!Parental.hideAdult) sel = AdultsLogic.KEY },
+                            onRight = { openAdults() },
                             onFav = {}, raw = true,
                             lead = { MenuIcon(MenuLogic.ADULTS, Color.White, Modifier.size(18.dp)) }
-                        ) { opened() }
+                        ) { openAdults() }
                         return@itemsIndexed
                     }
                     if (n == "PL") {
@@ -534,7 +537,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     val count = when {
                         n == FAV_CAT -> favs.size
                         n == "ALL" -> liveVis.size
-                        n == AdultsLogic.KEY -> AdultsLogic.adultLive(liveShown).size
+                        n == AdultsLogic.KEY -> AdultsLogic.adultLiveForNav(liveShown, PlaylistStore.unfilteredChannels()).size
                         n == "HOME" -> 0
                         n == "REC" -> recs.size
                         LiveCats.isVirtualKey(n) -> genres[n]?.size ?: 0
