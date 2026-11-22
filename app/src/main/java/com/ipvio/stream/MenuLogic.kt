@@ -23,7 +23,7 @@ object MenuLogic {
     const val ADULTS = 12
     const val LIVE = 3
     /** Wie im Entwurf: Home, Live TV, Filme, Serien, EPG, Favoriten, Meine Liste, (Suche), Einstellungen. */
-    val DEFAULT_ORDER = listOf(0, LIVE, ADULTS, 1, 2, SPORT, NEWS, EPG, FAVS, MYLIST, VERLAUF, SEARCH, 5)
+    val DEFAULT_ORDER = listOf(0, LIVE, 1, 2, SPORT, NEWS, EPG, FAVS, ADULTS, MYLIST, VERLAUF, SEARCH, 5)
     /**
      * Search sits at the top in the header, not in the sidebar: hidden by default.
      * EPG (round 14, user's wish): also hidden – the TV guide is reachable via Live TV.
@@ -36,11 +36,11 @@ object MenuLogic {
             .filter { it in 0 until COUNT }.distinct().toMutableList()
         for (id in 0 until COUNT) if (id !in order) {
             // New area (saved order from before): insert before "Settings", not after;
-            // Adults goes right under Live TV, News right under Sports
+            // Adults goes right under Favorites (heart), News right under Sports
             val sp = order.indexOf(SPORT)
-            val live = order.indexOf(LIVE)
+            val favs = order.indexOf(FAVS)
             val s = order.indexOf(SETTINGS)
-            if (id == ADULTS && live >= 0) order.add(live + 1, id)
+            if (id == ADULTS && favs >= 0) order.add(favs + 1, id)
             else if (id == NEWS && sp >= 0) order.add(sp + 1, id)
             else if (id >= EPG && s >= 0) order.add(s, id) else order.add(id)
         }
@@ -69,13 +69,17 @@ object MenuLogic {
 
     /**
      * App left-rail ids (TV sidebar and the phone icon rail, which is the same composable).
-     * The 18+ item is always included and sits directly under Live TV, even if an older
-     * saved menu hid it, adults are off, or no PIN is set.
+     * The 18+ item is always included and sits directly under Favorites (the heart), even if an older
+     * saved menu hid it, placed it elsewhere, adults are off, or no PIN is set.
      */
     fun railIds(order: List<Int>, hidden: List<Int>): List<Int> {
         val ids = visible(order, hidden).filter { it != ADULTS }.toMutableList()
-        val live = ids.indexOf(LIVE)
-        if (live >= 0) ids.add(live + 1, ADULTS) else ids.add(ADULTS)
+        val favs = ids.indexOf(FAVS)
+        if (favs >= 0) ids.add(favs + 1, ADULTS)
+        else {
+            val live = ids.indexOf(LIVE)
+            if (live >= 0) ids.add(live + 1, ADULTS) else ids.add(ADULTS)
+        }
         return ids
     }
 }

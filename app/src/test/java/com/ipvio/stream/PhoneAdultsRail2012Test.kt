@@ -116,11 +116,11 @@ class PhoneAdultsRail2012Test {
         if (table.exists()) LiveCats.use(LiveCats.parse(table.readText()))
     }
 
-    @Test fun railIds_putsAdultsUnderLiveTv_evenIfMenuHiddenIt() {
+    @Test fun railIds_putsAdultsUnderFavorites_evenIfMenuHiddenIt() {
         val hidden = listOf(MenuLogic.SEARCH, MenuLogic.EPG, MenuLogic.ADULTS)
         val ids = MenuLogic.railIds(MenuLogic.DEFAULT_ORDER, hidden)
         assertTrue(MenuLogic.ADULTS in ids)
-        assertEquals("18+ sits under Live TV", MenuLogic.LIVE, ids[ids.indexOf(MenuLogic.ADULTS) - 1])
+        assertEquals("18+ sits under Favorites (heart)", MenuLogic.FAVS, ids[ids.indexOf(MenuLogic.ADULTS) - 1])
     }
 
     @Test fun categoryKeys_endsWithTopLevelAdults() {
@@ -282,6 +282,23 @@ class PhoneAdultsRail2012Test {
         assertFalse("a correct new PIN turns adults on", Parental.hideAdult)
         assertTrue(Parental.pinSet)
         assertTrue(AdultsLogic.adultLive(PlaylistStore.channels).isNotEmpty())
+        rule.onNodeWithTag("adult-unlock-warn").assertExists()
+        rule.onNodeWithText(Lang.tr("Inhalte für Erwachsene ausblenden"), substring = true).assertExists()
+        rule.onNodeWithTag("adult-unlock-warn-ok").assertExists()
+    }
+
+    @Test fun clearPin_wipesStoredHash_andSetupFlowIsUsed() {
+        leftoverPrefs(hide = true, pin = true)
+        assertTrue(Parental.pinSet)
+        val p = ctx.getSharedPreferences("ipvio_general", 0)
+        assertFalse(p.getString("parental_hash", null).isNullOrEmpty())
+        Parental.clearPin(ctx)
+        assertFalse(Parental.pinSet)
+        assertTrue(p.getString("parental_hash", null).isNullOrEmpty())
+        assertTrue(p.getString("parental_salt", null).isNullOrEmpty())
+        Parental.init(ctx)
+        assertFalse("PIN must stay gone after a restart/init", Parental.pinSet)
+        assertTrue("18+ then walks through setting a PIN up", AdultsLogic.needsUnlock(Parental.hideAdult) && !Parental.pinSet)
     }
 
     @Test

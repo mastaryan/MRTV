@@ -83,15 +83,26 @@ object Parental {
     fun setPin(c: Context, pin: String) {
         if (!ParentalLogic.validPin(pin)) return
         val salt = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        prefs(c).edit().putString("parental_salt", salt).putString("parental_hash", ParentalLogic.hash(pin, salt)).apply()
+        prefs(c).edit().putString("parental_salt", salt).putString("parental_hash", ParentalLogic.hash(pin, salt)).commit()
         pinSet = true
         version++   // 2.0.10: with a PIN, Hide locks adult titles instead of removing them
     }
 
     fun clearPin(c: Context) {
-        prefs(c).edit().remove("parental_salt").remove("parental_hash").apply()
         pinSet = false
         sessionUnlocked = false
+        unlocked = false
+        // Wipe the hash everywhere it can live: the active profile file, the unscoped file,
+        // and every other profile's ipvio_general (an older build or a profile switch can leave a copy).
+        fun wipe(p: android.content.SharedPreferences) {
+            p.edit().remove("parental_salt").remove("parental_hash").commit()
+        }
+        wipe(prefs(c))
+        wipe(c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+        val ids = runCatching { Profiles.list.map { it.id } }.getOrDefault(emptyList())
+        for (id in (ids + 0).distinct()) {
+            wipe(c.applicationContext.getSharedPreferences(Profiles.scopedName(PREFS, id), Context.MODE_PRIVATE))
+        }
         version++
     }
 

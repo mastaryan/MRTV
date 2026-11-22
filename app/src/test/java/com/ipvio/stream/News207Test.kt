@@ -148,7 +148,7 @@ class News207Test {
         val d = MenuLogic.parseOrder(null)
         assertEquals(d.indexOf(MenuLogic.SPORT) + 1, d.indexOf(MenuLogic.NEWS))
         val saved = MenuLogic.parseOrder("0,3,1,2,10,6,7,8,9,4,5")
-        assertEquals(listOf(0, 3, 12, 1, 2, 10, 11, 6, 7, 8, 9, 4, 5), saved)
+        assertEquals(listOf(0, 3, 1, 2, 10, 11, 6, 7, 12, 8, 9, 4, 5), saved)
         assertEquals("News", Lang.tr(MENU_LABELS[MenuLogic.NEWS]))
         assertFalse(MenuLogic.NEWS in MenuLogic.parseHidden(MenuLogic.DEFAULT_HIDDEN))
     }

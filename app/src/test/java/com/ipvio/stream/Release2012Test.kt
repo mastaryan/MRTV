@@ -28,13 +28,13 @@ class Release2012Test {
     private fun series(title: String, group: String = "SERIES - ADULT", id: String = title) =
         Item(id, Kind.SERIES, title, null, "http://h/series/u/p/$id", null, group)
 
-    @Test fun menu_adultsSitsUnderLiveTv_alsoForSavedOrders() {
+    @Test fun menu_adultsSitsUnderFavorites_alsoForSavedOrders() {
         assertEquals(13, MenuLogic.COUNT)
         assertEquals(MenuLogic.COUNT, MENU_LABELS.size)
         val d = MenuLogic.parseOrder(null)
-        assertEquals(d.indexOf(MenuLogic.LIVE) + 1, d.indexOf(MenuLogic.ADULTS))
+        assertEquals(d.indexOf(MenuLogic.FAVS) + 1, d.indexOf(MenuLogic.ADULTS))
         val saved = MenuLogic.parseOrder("0,3,1,2,10,6,7,8,9,4,5")
-        assertEquals(listOf(0, 3, 12, 1, 2, 10, 11, 6, 7, 8, 9, 4, 5), saved)
+        assertEquals(listOf(0, 3, 1, 2, 10, 11, 6, 7, 12, 8, 9, 4, 5), saved)
         assertEquals("Adults", Lang.tr(MENU_LABELS[MenuLogic.ADULTS]))
         assertFalse(MenuLogic.ADULTS in MenuLogic.parseHidden(MenuLogic.DEFAULT_HIDDEN))
     }
@@ -60,11 +60,11 @@ class Release2012Test {
         assertFalse("saved Hide=No is kept", AdultsLogic.defaultHideAdult(true, false, false))
     }
 
-    @Test fun railIds_alwaysPutsAdultsUnderLiveTv() {
+    @Test fun railIds_alwaysPutsAdultsUnderFavorites() {
         val hidden = listOf(MenuLogic.SEARCH, MenuLogic.EPG, MenuLogic.ADULTS)
         val ids = MenuLogic.railIds(MenuLogic.DEFAULT_ORDER, hidden)
         assertTrue(MenuLogic.ADULTS in ids)
-        assertEquals(MenuLogic.LIVE, ids[ids.indexOf(MenuLogic.ADULTS) - 1])
+        assertEquals(MenuLogic.FAVS, ids[ids.indexOf(MenuLogic.ADULTS) - 1])
         val bare = MenuLogic.railIds(listOf(MenuLogic.HOME, MenuLogic.SETTINGS), emptyList())
         assertEquals(listOf(MenuLogic.HOME, MenuLogic.SETTINGS, MenuLogic.ADULTS), bare)
     }
@@ -110,5 +110,10 @@ class Release2012Test {
         assertTrue(side.contains("12 -> {"))
         assertTrue(side.contains("MenuLogic.railIds"))
         assertTrue(side.contains("nav-adults"))
+    }
+
+    @Test fun unlockWarning_namesTheHideSetting() {
+        assertTrue(AdultGate.WARN_BODY.contains("Inhalte für Erwachsene ausblenden"))
+        assertEquals("Hide adult content", Lang.tr("Inhalte für Erwachsene ausblenden"))
     }
 }
