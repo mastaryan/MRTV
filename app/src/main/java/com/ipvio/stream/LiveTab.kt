@@ -95,7 +95,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // PIN-locked adult channels stay out of "All channels" and Home, but stay in their Adults category,
     // and the in-tab name search still finds them (they play after the PIN).
     val liveShown = remember(live, hidVer) { HiddenChannels.visible(live) }
-    val liveVis = remember(liveShown, Parental.adultLocked) { if (Parental.adultLocked) AdultContent.strip(liveShown) else liveShown }
+    val liveVis = remember(liveShown, Parental.version) { AdultContent.strip(liveShown) } // Home / All never list adult titles
     val groups = remember(groupsAll, srcK) {
         if (srcK < 0) groupsAll else LinkedHashMap<String, List<Item>>().also { m ->
             for ((g, l) in groupsAll) { val f = l.filter { it.src == srcK }; if (f.isNotEmpty()) m[g] = f }
@@ -130,7 +130,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // Last chosen category / list (round 14): the same one again after Back from the player and after a restart
     var sel by remember {
         val saved = LiveMemory.sel(ctx)?.takeIf { k ->
-            (k == FAV_CAT && (favs.isNotEmpty() || savedMkts.isNotEmpty())) || (localsOn && (k == LocalsKeys.PICKER || catalog?.market(LocalsKeys.codeOf(k)) != null)) || k == "ALL" || k == "HOME" || k in groups || (LiveCats.isVirtualKey(k) && genres.containsKey(k)) || ChannelLists.byKey(k) != null || k == "REC"
+            (k == FAV_CAT && (favs.isNotEmpty() || savedMkts.isNotEmpty())) || (localsOn && (k == LocalsKeys.PICKER || catalog?.market(LocalsKeys.codeOf(k)) != null)) || k == "ALL" || k == "HOME" || k == AdultsLogic.KEY || k in groups || (LiveCats.isVirtualKey(k) && genres.containsKey(k)) || ChannelLists.byKey(k) != null || k == "REC"
         }
         mutableStateOf(saved ?: if (favs.isNotEmpty() || savedMkts.isNotEmpty()) FAV_CAT else "ALL")
     }
@@ -156,7 +156,14 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         LiveCats.sections(groups.filterKeys { it !in favCats && it !in hiddenNow }, genres)
     }
     var expanded by remember { mutableStateOf(LiveCatsUi.initialExpanded(sections, sel)) }
-    val sectionNames = LiveCatsUi.flatten(sections, expanded).filter { it !in LiveNavKeys.RESERVED }
+    val showAdultCat = AdultsLogic.showEntry(
+        Parental.hideAdult, Parental.pinSet,
+        AdultsLogic.hasAdultLive(live) || AdultsLogic.hasAdultLive(PlaylistStore.unfilteredChannels())
+    )
+    val sectionNames = AdultsLogic.liveNavNames(
+        LiveCatsUi.flatten(sections, expanded).filter { it !in LiveNavKeys.RESERVED },
+        showAdultCat
+    )
     val names = (if (PlaylistStore.lists.size > 1) listOf("PL") else emptyList()) + listOf("HOME", "GUIDE", "SEARCH", "MULTI", FAV_CAT) + (if (localsOn) listOf(LocalsKeys.PICKER) + savedMkts.map { LocalsKeys.market(it.code) } else emptyList()) + (if (recs.isNotEmpty()) listOf("REC") else emptyList()) + myLists.map { ChannelListLogic.key(it) } + listOf("NEW", "ALL") + favCats + sectionNames + (if (HiddenCats.list.any { it in groups }) listOf("HIDDEN") else emptyList())
     val curList = ChannelLists.byKey(sel)
     // Own list currently being filled (OK on a channel adds it); declared early because bundling depends on it
@@ -204,6 +211,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         sel == LocalsKeys.PICKER -> emptyList()
         market != null -> marketList
         sel == "ALL" -> liveVis
+        sel == AdultsLogic.KEY -> AdultsLogic.adultLive(liveShown)
         sel == "SEARCH" -> searchRes
         sel == "HOME" -> emptyList()
         LiveCats.isVirtualKey(sel) -> genres[sel].orEmpty()
@@ -383,6 +391,16 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                         ) { opened(); runCatching { kbFirst.requestFocus() } }
                         return@itemsIndexed
                     }
+                    if (n == AdultsLogic.KEY) {
+                        CatRow(
+                            Lang.tr("Erwachsene"), AdultsLogic.adultLive(liveShown).size, sel == AdultsLogic.KEY,
+                            if (sel == AdultsLogic.KEY) Modifier.focusRequester(ContentFocus.req) else Modifier,
+                            onFocus = { sel = AdultsLogic.KEY },
+                            onRight = { opened() },
+                            onFav = {}, icon = AIcon.Lock, raw = true
+                        ) { opened() }
+                        return@itemsIndexed
+                    }
                     if (n == "PL") {
                         // Choose playlist (round 22): "All" (with several shown), filter one of the shown sources
                         // or activate and load another playlist – without going into the settings.
@@ -505,6 +523,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     val count = when {
                         n == FAV_CAT -> favs.size
                         n == "ALL" -> liveVis.size
+                        n == AdultsLogic.KEY -> AdultsLogic.adultLive(liveShown).size
                         n == "HOME" -> 0
                         n == "REC" -> recs.size
                         LiveCats.isVirtualKey(n) -> genres[n]?.size ?: 0

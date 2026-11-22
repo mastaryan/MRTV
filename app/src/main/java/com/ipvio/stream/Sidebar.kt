@@ -220,7 +220,9 @@ fun Sidebar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier, activeFocus: Foc
     val fm = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val chans = PlaylistStore.channels
-    val hasAdults = remember(chans, Parental.version) { chans.any { AdultContent.isAdult(it) } }
+    val hasAdults = remember(chans, Parental.version) {
+        AdultsLogic.hasAdults(PlaylistStore.unfilteredChannels().ifEmpty { chans })
+    }
     val showAdults = AdultsLogic.showEntry(Parental.hideAdult, Parental.pinSet, hasAdults)
     val visible = AppSettings.menuOrder.filter { it !in AppSettings.menuHidden && (it != MenuLogic.ADULTS || showAdults) }
     val activeVisible = tab in visible

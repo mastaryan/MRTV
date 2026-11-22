@@ -26,8 +26,38 @@ import androidx.compose.ui.text.font.FontWeight
  * With a PIN set, the entry stays visible (titles play after the PIN). Adults stays last in the Live TV category list.
  */
 object AdultsLogic {
+    /** Built-in Live TV (and Movies) left-list key: one top-level Adults row, never a collapsed country. */
+    const val KEY = "ADULTS"
+
     fun showEntry(hideAdult: Boolean, pinSet: Boolean, hasAdults: Boolean): Boolean =
         hasAdults && (!hideAdult || pinSet)
+
+    /** Hide-adult is the only switch that may remove adult titles. A PIN (or Hide off) keeps them visible but locked. */
+    fun parentalAllows(hideAdult: Boolean, pinSet: Boolean): Boolean = !hideAdult || pinSet
+
+    /** Adult titles the country/tag "ignore" filters must not drop while parental settings say they stay visible. */
+    fun keepDespiteIgnore(item: Item, hideAdult: Boolean, pinSet: Boolean): Boolean =
+        parentalAllows(hideAdult, pinSet) && AdultContent.isAdult(item)
+
+    fun hasAdults(items: List<Item>): Boolean = items.any { AdultContent.isAdult(it) }
+    fun hasAdultLive(items: List<Item>): Boolean = items.any { it.kind == Kind.LIVE && AdultContent.isAdult(it) }
+    fun adultLive(items: List<Item>): List<Item> = items.filter { it.kind == Kind.LIVE && AdultContent.isAdult(it) }
+
+    fun isAdultSectionKey(key: String): Boolean {
+        if (key == KEY || key == LiveCats.HEADER_PREFIX + LiveCats.ADULT) return true
+        if (key.startsWith(LiveCats.HEADER_PREFIX) || key.startsWith(LiveCats.VIRTUAL_PREFIX)) return false
+        if (key.startsWith("c:") || key.contains('|') && key.startsWith("t:")) return false
+        return key.isNotEmpty() && LiveCats.info(key).country == LiveCats.ADULT
+    }
+
+    /**
+     * Live TV category keys: drop the Adults country (header and its groups, also if HiddenCats hid them)
+     * and append one top-level [KEY] at the bottom when [showAdults].
+     */
+    fun liveNavNames(sectionNames: List<String>, showAdults: Boolean): List<String> {
+        val rest = sectionNames.filter { !isAdultSectionKey(it) }
+        return if (showAdults) rest + KEY else rest
+    }
 
     class Sections(
         val live: Map<String, List<Item>>,

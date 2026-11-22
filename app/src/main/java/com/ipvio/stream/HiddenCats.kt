@@ -20,4 +20,6 @@ object HiddenCats {
     fun hide(c: Context, name: String) { init(c); if (name !in list) list.add(name); save(c) }
     fun show(c: Context, name: String) { init(c); list.remove(name); save(c) }
     fun showAll(c: Context) { init(c); list.clear(); save(c) }
+    internal fun resetForTest() { list.clear(); inited = false }
 }
+

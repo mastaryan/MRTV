@@ -80,6 +80,8 @@ object IgnoredGroups {
 
     fun isIgnored(i: Item): Boolean {
         if (keys.isEmpty()) return false
+        // Hide adult / PIN is the switch for this content; a stored country or tag must not hide it.
+        if (AdultsLogic.keepDespiteIgnore(i, Parental.hideAdult, Parental.pinSet)) return false
         if (hasCountry) {
             // without the table every category would read "International": hide no Live TV country until it is loaded
             if (i.kind == Kind.LIVE) { if (LiveCats.current() != null && countryKey(LiveCats.info(i.group).country) in keys) return true }
@@ -100,7 +102,10 @@ object IgnoredGroups {
         val tagKinds = Kind.values().filter { kind -> k.any { it.startsWith("t:" + kind.name + "|") } }.toSet()
         // per kind+category: 1 = ignored, 0 = kept, 2 = depends on the title tag
         val byGroup = HashMap<String, Int>()
+        val hideAdult = Parental.hideAdult
+        val pinSet = Parental.pinSet
         return l.filter { i ->
+            if (AdultsLogic.keepDespiteIgnore(i, hideAdult, pinSet)) return@filter true
             val gk = i.kind.name + "|" + i.group
             val st = byGroup.getOrPut(gk) {
                 when {

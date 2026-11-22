@@ -5,7 +5,7 @@ package com.ipvio.stream
  * (especially "SEARCH") must not be listed again next to the real "Search channels" row.
  */
 object LiveNavKeys {
-    val RESERVED = setOf("HOME", "GUIDE", "SEARCH", "MULTI", "PL", "NEW", "ALL", "REC", "HIDDEN")
+    val RESERVED = setOf("HOME", "GUIDE", "SEARCH", "MULTI", "PL", "NEW", "ALL", "REC", "HIDDEN", AdultsLogic.KEY)
 
     fun navNames(
         builtin: List<String>,

@@ -165,7 +165,9 @@ class CountryHide208Test {
             pass(1500)
             clickSwitch("International")
         }
-        assertEquals(0, liveCount(PlaylistStore.channels))
-        assertTrue(PlaylistStore.channels.isNotEmpty())    // movies and series stay
+        // Adult live stays: Hide adult / PIN is the switch, not the country list (2.0.12).
+        val liveLeft = PlaylistStore.channels.filter { it.kind == Kind.LIVE }
+        assertTrue("non-adult Live TV is gone", liveLeft.all { AdultContent.isAdult(it) })
+        assertTrue(PlaylistStore.channels.isNotEmpty())    // movies, series, and any adult live stay
     }
 }
