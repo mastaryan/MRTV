@@ -140,11 +140,12 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
             ls.forEach { l ->
                 launch {
                     while (true) {
-                        val r = SportData.fetch(l, SportData.ymd(0, General.zone()), 15_000)
+                        val ymd = SportData.ymd(0, General.zone())
+                        val r = SportData.fetch(l, ymd, 15_000)
                         m[l.path] = r
                         SportFeed.put(r)
                         val all = m.values.flatten()
-                        value = SportFeed.State(all, m.size, ls.size, m.size == ls.size && all.isEmpty() && !SportData.lastOk)
+                        value = SportFeed.State(all, m.size, ls.size, m.size == ls.size && all.isEmpty() && SportData.anyFailed(ls, ymd))
                         delay(SportFeed.interval(l, r))
                     }
                 }
@@ -323,7 +324,7 @@ private fun HubOverview(feed: SportFeed.State, hub: HubCtx, sport: String?, onRe
         }
         // 2.0.6: the "Sports" tile row is gone, the side rail does that job now
         if (newsLeagues.isNotEmpty()) item(key = "news") { HubNewsRow(newsLeagues) }
-        if (!SportData.lastOk && games.isNotEmpty()) item(key = "stale") {
+        if (games.isNotEmpty() && SportData.anyFailed(SportLeagues.enabled(), SportData.ymd(0, General.zone()))) item(key = "stale") {
             Text("Hinweis: Die letzte Aktualisierung hat nicht geklappt. Angezeigt wird der letzte Stand.", color = Muted, fontSize = spx(14))
         }
     }
@@ -403,10 +404,12 @@ private fun HubSchedule(hub: HubCtx, sport: String?, onSport: (String?) -> Unit)
     var retry by remember { mutableIntStateOf(0) }
     val leaguesKey = SportLeagues.off.joinToString("|")
     val games by produceState<List<SportData.Game>?>(null, day, leaguesKey, retry) {
-        value = null
         val ymd = SportData.ymd(day, General.zone())
+        val ls = SportLeagues.enabled()
+        val cached = ls.mapNotNull { SportData.peek(it, ymd) }.flatten().distinctBy { it.key }
+        value = cached.ifEmpty { null }
         val r = coroutineScope {
-            SportLeagues.enabled().map { l -> async { SportData.fetch(l, ymd, if (day == 0) 40_000 else 300_000) } }.awaitAll()
+            ls.map { l -> async { SportData.fetch(l, ymd, if (day == 0) 40_000 else 300_000) } }.awaitAll()
         }.flatten().distinctBy { it.key }
         SportFeed.put(r)
         value = r
@@ -420,7 +423,7 @@ private fun HubSchedule(hub: HubCtx, sport: String?, onSport: (String?) -> Unit)
         LazyColumn(contentPadding = PaddingValues(horizontal = DS.PageX, vertical = dpx(8)), verticalArrangement = Arrangement.spacedBy(dpx(4))) {
             when {
                 games == null -> item(key = "load") { HubLoading("Loading games…") }
-                list.isEmpty() && !SportData.lastOk -> item(key = "err") {
+                list.isEmpty() && SportData.anyFailed(SportLeagues.enabled(), SportData.ymd(day, General.zone())) -> item(key = "err") {
                     HubEmpty(AIcon.Warning, "Couldn't load the games", "ESPN isn't answering right now. Please try again.", "Try again") { retry++ }
                 }
                 shown.isEmpty() -> item(key = "empty") {

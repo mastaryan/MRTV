@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -56,9 +57,19 @@ import org.json.JSONObject
 /** Small JSON helpers shared by the ESPN readers in this file. */
 private object J {
     fun get(url: String): JSONObject? = try {
+        SportHttp.awaitPlayback()
         val req = Request.Builder().url(url).header("User-Agent", "MRTV2").build()
-        Net.withTimeouts(8, 12).newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
-    } catch (_: Exception) { null }
+        Net.withTimeouts(8, 12).newCall(req).execute().use { r ->
+            if (!r.isSuccessful) return null
+            val body = r.body ?: return JSONObject()
+            SportHttp.background {
+                android.util.JsonReader(java.io.InputStreamReader(SportHttp.throttled(body.byteStream()), java.nio.charset.StandardCharsets.UTF_8)).use { jr ->
+                    jr.isLenient = true
+                    SportHttp.readValue(jr) as? JSONObject
+                }
+            }
+        }
+    } catch (_: PlaybackAbortException) { null } catch (_: Throwable) { null }
 
     fun objs(a: JSONArray?): List<JSONObject> {
         if (a == null) return emptyList()
@@ -134,10 +145,20 @@ object SportStandings {
         val now = System.currentTimeMillis()
         val hit = synchronized(cache) { cache[l.path] }
         if (hit != null && now - hit.first < 300_000) return@withContext hit.second
+        SportHttp.awaitPlayback()
         val o = try {
             val req = Request.Builder().url("https://site.api.espn.com/apis/v2/sports/${l.path}/standings").header("User-Agent", "MRTV2").build()
-            Net.withTimeouts(8, 12).newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else null }
-        } catch (_: Exception) { null } ?: return@withContext hit?.second ?: emptyList()
+            Net.withTimeouts(8, 12).newCall(req).execute().use { r ->
+                if (!r.isSuccessful) null else r.body?.let { body ->
+                    SportHttp.background {
+                        android.util.JsonReader(java.io.InputStreamReader(SportHttp.throttled(body.byteStream()), java.nio.charset.StandardCharsets.UTF_8)).use { jr ->
+                            jr.isLenient = true
+                            (SportHttp.readValue(jr) as? org.json.JSONObject)?.toString()
+                        }
+                    }
+                }
+            }
+        } catch (_: PlaybackAbortException) { null } catch (_: Throwable) { null } ?: return@withContext hit?.second ?: emptyList()
         val g = try { parse(o, l) } catch (_: Exception) { emptyList() }
         synchronized(cache) { cache[l.path] = now to g }
         g
@@ -150,25 +171,45 @@ object SportLeaders {
     class Category(val name: String, val title: String, val leaders: List<Leader>)
 
     private val cache = HashMap<String, Pair<Long, List<Category>>>()
+    private val gate = kotlinx.coroutines.sync.Semaphore(1)
+
+    internal fun resetCacheForTest() { synchronized(cache) { cache.clear() } }
 
     suspend fun fetch(l: SportData.League): List<Category> = withContext(Dispatchers.IO) {
         if (l.kind != SportData.KIND_TEAM || !l.leaders) return@withContext emptyList()
         val now = System.currentTimeMillis()
         val hit = synchronized(cache) { cache[l.path] }
-        if (hit != null && now - hit.first < 600_000) return@withContext hit.second
-        val o = J.get("https://site.api.espn.com/apis/site/v2/sports/${l.path}/statistics") ?: return@withContext hit?.second ?: emptyList()
-        val r = J.objs(o.optJSONArray("stats")).map { c ->
-            Category(c.optString("name"), c.optString("displayName"), J.objs(c.optJSONArray("leaders")).take(25).map { x ->
-                val a = x.optJSONObject("athlete")
-                val t = a?.optJSONObject("team")
-                val v = x.optDouble("value", Double.NaN)
-                Leader(a?.optString("displayName").orEmpty(), a?.optString("id").orEmpty(), t?.optString("displayName").orEmpty(), J.logo(t),
-                    if (v.isNaN()) "" else if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.1f", v), x.optString("displayValue"))
-            }.filter { it.name.isNotBlank() })
-        }.filter { it.leaders.isNotEmpty() }
-        synchronized(cache) { cache[l.path] = now to r }
-        r
+        if (hit != null && now - hit.first < SportHttp.CACHE_LEADERS_MS) return@withContext hit.second
+        gate.withPermit {
+            downloadLeaders(l, hit)
+        }
     }
+
+    private fun downloadLeaders(l: SportData.League, hit: Pair<Long, List<Category>>?): List<Category> {
+        while (true) {
+            SportHttp.awaitPlayback()
+            val parsed: List<Category>? = try {
+                val req = Request.Builder().url("https://site.api.espn.com/apis/site/v2/sports/${l.path}/statistics").header("User-Agent", "MRTV2").build()
+                Net.withTimeouts(8, 60).newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null
+                    else {
+                        val body = resp.body ?: return@use null
+                        SportHttp.background {
+                            SportHttp.jsonReader(body.byteStream()).use { jr -> SportLeadersParse.parse(jr) }
+                        }
+                    }
+                }
+            } catch (_: PlaybackAbortException) {
+                continue
+            } catch (_: Throwable) {
+                return hit?.second ?: emptyList()
+            }
+            if (parsed == null) return hit?.second ?: emptyList()
+            synchronized(cache) { cache[l.path] = System.currentTimeMillis() to parsed }
+            return parsed
+        }
+    }
+
 }
 
 /** Team data: record, position, games (last and next), roster and team statistics from the ESPN team endpoints. */
@@ -632,9 +673,12 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
                         item(key = "st") { HubSectionTitle("Tabelle", action = "Alle zeigen") { tab = "Tabelle" } }
                         standingsItems(SportStandings.Group(grp.name, grp.cols, grp.rows.take(5)), null, onTeam)
                     }
-                    leaders.orEmpty().firstOrNull()?.let { c ->
-                        item(key = "lt") { HubSectionTitle(topTitle, action = "Alle zeigen") { tab = topTitle } }
-                        leaderItems(c, l, hub, 3)
+                    when {
+                        leaders == null && l.kind == SportData.KIND_TEAM && l.leaders -> item(key = "ll") { HubLoading("Lade Topspieler …") }
+                        else -> leaders.orEmpty().firstOrNull()?.let { c ->
+                            item(key = "lt") { HubSectionTitle(topTitle, action = "Alle zeigen") { tab = topTitle } }
+                            leaderItems(c, l, hub, 3)
+                        }
                     }
                 }
             }

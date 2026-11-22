@@ -3,10 +3,13 @@ package com.ipvio.stream
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InputStreamReader
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -123,10 +126,26 @@ object SportData {
     /** League logos as delivered by the scoreboard (path → URL). No URL is built by hand. */
     val leagueLogos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** Did the last fetch work? (For the hint in the sports area.) */
-    @Volatile var lastOk = true
-
     private val cache = HashMap<String, Pair<Long, List<Game>>>()
+    /** Per league+day: true if the last network attempt succeeded. Missing = not attempted yet. */
+    private val okByKey = HashMap<String, Boolean>()
+    /** At most two ESPN scoreboard downloads at once, so a Fire Stick is not asked to parse every league together. */
+    private val espnGate = Semaphore(2)
+
+    private fun cacheKey(l: League, ymd: String) = l.path + "|" + (if (l.kind == KIND_TEAM) ymd else "now")
+
+    /** True when the last attempt for this league and day failed (missing = not attempted). */
+    fun loadFailed(l: League, ymd: String): Boolean = synchronized(cache) { okByKey[cacheKey(l, ymd)] == false }
+
+    /** True if any of [leagues] failed on its last load for [ymd]. An empty 200 does not hide a failed league. */
+    fun anyFailed(leagues: Iterable<League>, ymd: String): Boolean = leagues.any { loadFailed(it, ymd) }
+
+    internal fun resetCacheForTest() { synchronized(cache) { cache.clear(); okByKey.clear() } }
+
+    internal fun putForTest(l: League, ymd: String, games: List<Game>, ok: Boolean) {
+        val key = cacheKey(l, ymd)
+        synchronized(cache) { cache[key] = System.currentTimeMillis() to games; okByKey[key] = ok }
+    }
 
     /** Day as yyyyMMdd in the chosen time zone; [dayOffset] -1 = yesterday, 0 = today, 1 = tomorrow. */
     fun ymd(dayOffset: Int, tz: TimeZone, nowMs: Long = System.currentTimeMillis()): String {
@@ -208,44 +227,74 @@ object SportData {
         return names.joinToString(", ")
     }
 
-    fun parse(json: String, l: League): List<Game> {
-        val o = JSONObject(json)
-        rememberLogo(o, l)
-        return when (l.kind) {
-            KIND_TENNIS -> parseTennis(o, l)
-            KIND_RACE -> parseRace(o, l)
-            KIND_FIGHT -> parseFight(o, l)
-            KIND_GOLF -> parseGolf(o, l)
-            KIND_CRICKET -> parseCricket(o, l)
-            else -> parseTeams(o, l)
+    fun parse(json: String, l: League): List<Game> =
+        android.util.JsonReader(java.io.StringReader(json)).use { jr -> jr.isLenient = true; parseReader(jr, l) }
+
+    internal fun parseReader(r: android.util.JsonReader, l: League): List<Game> {
+        if (l.kind != KIND_TEAM) {
+            val o = SportHttp.readValue(r) as? JSONObject ?: return emptyList()
+            rememberLogo(o, l)
+            return when (l.kind) {
+                KIND_TENNIS -> parseTennis(o, l)
+                KIND_RACE -> parseRace(o, l)
+                KIND_FIGHT -> parseFight(o, l)
+                KIND_GOLF -> parseGolf(o, l)
+                KIND_CRICKET -> parseCricket(o, l)
+                else -> parseTeams(o, l)
+            }
         }
+        val out = ArrayList<Game>()
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "leagues" -> {
+                    val leagues = SportHttp.readValue(r)
+                    rememberLogo(JSONObject().put("leagues", leagues), l)
+                }
+                "events" -> {
+                    r.beginArray()
+                    var i = 0
+                    while (r.hasNext()) {
+                        val e = SportHttp.readValue(r) as? JSONObject
+                        if (e != null) parseTeamEvent(e, l, i)?.let { out.add(it) }
+                        i++
+                    }
+                    r.endArray()
+                }
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+        return out
     }
 
     private fun parseTeams(o: JSONObject, l: League): List<Game> {
         val out = ArrayList<Game>()
         val events = o.optJSONArray("events") ?: return out
         for (i in 0 until events.length()) {
-            try {
-                val e = events.optJSONObject(i) ?: continue
-                val comp = e.optJSONArray("competitions")?.optJSONObject(0) ?: continue
-                val cs = objs(comp.optJSONArray("competitors"))
-                val homeC = cs.firstOrNull { it.optString("homeAway") == "home" } ?: continue
-                val awayC = cs.firstOrNull { it.optString("homeAway") == "away" } ?: continue
-                val type = e.optJSONObject("status")?.optJSONObject("type")
-                val st = e.optJSONObject("status")
-                val tv = broadcastNames(comp.optJSONArray("broadcasts"))
-                out.add(Game(
-                    e.optString("id", "$i"), l.name, l.catName, parseDate(e.optString("date")), stateOf(type), type?.optString("shortDetail").orEmpty(),
-                    team(homeC), team(awayC),
-                    statusName = type?.optString("name").orEmpty(), clock = st?.optString("displayClock").orEmpty(), period = st?.optInt("period", 0) ?: 0,
-                    homeLines = lines(homeC), awayLines = lines(awayC),
-                    venue = comp.optJSONObject("venue")?.optString("fullName").orEmpty(),
-                    note = comp.optJSONArray("notes")?.optJSONObject(0)?.optString("headline").orEmpty(), tv = tv
-                ))
-            } catch (_: Exception) { }
+            val e = events.optJSONObject(i) ?: continue
+            parseTeamEvent(e, l, i)?.let { out.add(it) }
         }
         return out
     }
+
+    private fun parseTeamEvent(e: JSONObject, l: League, i: Int): Game? = try {
+        val comp = e.optJSONArray("competitions")?.optJSONObject(0) ?: return null
+        val cs = objs(comp.optJSONArray("competitors"))
+        val homeC = cs.firstOrNull { it.optString("homeAway") == "home" } ?: return null
+        val awayC = cs.firstOrNull { it.optString("homeAway") == "away" } ?: return null
+        val type = e.optJSONObject("status")?.optJSONObject("type")
+        val st = e.optJSONObject("status")
+        val tv = broadcastNames(comp.optJSONArray("broadcasts"))
+        Game(
+            e.optString("id", "$i"), l.name, l.catName, parseDate(e.optString("date")), stateOf(type), type?.optString("shortDetail").orEmpty(),
+            team(homeC), team(awayC),
+            statusName = type?.optString("name").orEmpty(), clock = st?.optString("displayClock").orEmpty(), period = st?.optInt("period", 0) ?: 0,
+            homeLines = lines(homeC), awayLines = lines(awayC),
+            venue = comp.optJSONObject("venue")?.optString("fullName").orEmpty(),
+            note = comp.optJSONArray("notes")?.optJSONObject(0)?.optString("headline").orEmpty(), tv = tv
+        )
+    } catch (_: Exception) { null }
 
     /** Tennis: events = tournaments, groupings = draws (singles, doubles), competitions = matches. Score = sets won, lines = games per set. */
     private fun parseTennis(o: JSONObject, l: League): List<Game> {
@@ -427,8 +476,17 @@ object SportData {
     suspend fun fetch(l: League, ymd: String, maxAgeMs: Long = 40_000): List<Game> = withContext(Dispatchers.IO) {
         val dayParam = l.kind == KIND_TEAM
         val key = l.path + "|" + (if (dayParam) ymd else "now")
-        val all = load(l, key, if (dayParam) ymd else null, maxAgeMs)
-        if (dayParam) all else all.filter { onDay(it, ymd, General.zone()) }
+        val now = System.currentTimeMillis()
+        val hit = synchronized(cache) { cache[key] }
+        if (hit != null && now - hit.first < maxAgeMs) {
+            val all = hit.second
+            return@withContext if (dayParam) all else all.filter { onDay(it, ymd, General.zone()) }
+        }
+        espnGate.withPermit {
+            SportHttp.awaitPlayback()
+            val all = load(l, key, if (dayParam) ymd else null, maxAgeMs)
+            if (dayParam) all else all.filter { onDay(it, ymd, General.zone()) }
+        }
     }
 
     /** Last loaded games of [l] for [ymd] regardless of their age (null = never loaded): shown at once while fresh data loads. */
@@ -441,8 +499,10 @@ object SportData {
 
     /** Current events of an event sport without day filter (fight card, tournament, race weekend). */
     suspend fun fetchCurrent(l: League, maxAgeMs: Long = 40_000): List<Game> = withContext(Dispatchers.IO) {
-        if (l.kind == KIND_TEAM) emptyList() else load(l, l.path + "|now", null, maxAgeMs)
+        if (l.kind == KIND_TEAM) emptyList() else espnGate.withPermit { SportHttp.awaitPlayback(); load(l, l.path + "|now", null, maxAgeMs) }
     }
+
+    private fun markFailed(key: String) { synchronized(cache) { okByKey[key] = false } }
 
     private fun load(l: League, key: String, ymd: String?, maxAgeMs: Long): List<Game> {
         val now = System.currentTimeMillis()
@@ -451,17 +511,25 @@ object SportData {
         return try {
             val req = Request.Builder().url(urlFor(l, ymd)).header("User-Agent", "MRTV2").build()
             Net.withTimeouts(8, 12).newCall(req).execute().use { r ->
-                if (!r.isSuccessful) { lastOk = false; return hit?.second ?: emptyList() }
-                val g = parse(r.body?.string().orEmpty(), l)
-                synchronized(cache) {
-                    if (cache.size > 300) cache.clear()
-                    cache[key] = now to g
+                if (!r.isSuccessful) { markFailed(key); return hit?.second ?: emptyList() }
+                val body = r.body ?: run { markFailed(key); return hit?.second ?: emptyList() }
+                val g = SportHttp.background {
+                    android.util.JsonReader(InputStreamReader(SportHttp.throttled(body.byteStream()), Charsets.UTF_8)).use { jr ->
+                        jr.isLenient = true
+                        parseReader(jr, l)
+                    }
                 }
-                lastOk = true
+                synchronized(cache) {
+                    if (cache.size > 300) { cache.clear(); okByKey.clear() }
+                    cache[key] = now to g
+                    okByKey[key] = true
+                }
                 g
             }
-        } catch (_: Exception) {
-            lastOk = false
+        } catch (_: PlaybackAbortException) {
+            hit?.second ?: emptyList()
+        } catch (_: Throwable) {
+            markFailed(key)
             hit?.second ?: emptyList()
         }
     }

@@ -92,9 +92,10 @@ fun SportTab(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
         gamesLoaded = false
         while (true) {
             val ymd = SportData.ymd(day, zone)
-            val res = coroutineScope { SportLeagues.enabled().filter { it.kind == SportData.KIND_TEAM }.map { l -> async { SportData.fetch(l, ymd) } }.awaitAll() }
+            val enabled = SportLeagues.enabled().filter { it.kind == SportData.KIND_TEAM }
+            val res = coroutineScope { enabled.map { l -> async { SportData.fetch(l, ymd) } }.awaitAll() }
             games = res.flatten().sortedBy { it.start }
-            gamesOk = SportData.lastOk
+            gamesOk = !SportData.anyFailed(enabled, ymd)
             gamesLoaded = true
             delay(if (games.any { it.state == 1 }) 45_000L else 180_000L)
         }
