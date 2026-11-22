@@ -66,4 +66,18 @@ object MenuLogic {
     }
 
     fun visible(order: List<Int>, hidden: List<Int>): List<Int> = order.filter { it !in hidden }
+
+    /**
+     * App left-rail ids (TV sidebar and the phone icon rail, which is the same composable).
+     * When [showAdults], the 18+ item is always included and sits directly under Live TV,
+     * even if an older saved menu hid it or ordered it elsewhere.
+     */
+    fun railIds(order: List<Int>, hidden: List<Int>, showAdults: Boolean): List<Int> {
+        val ids = visible(order, hidden).filter { it != ADULTS }.toMutableList()
+        if (showAdults) {
+            val live = ids.indexOf(LIVE)
+            if (live >= 0) ids.add(live + 1, ADULTS) else ids.add(ADULTS)
+        }
+        return ids
+    }
 }

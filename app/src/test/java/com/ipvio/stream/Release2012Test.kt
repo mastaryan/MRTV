@@ -87,6 +87,7 @@ class Release2012Test {
         assertTrue(home.contains("tab == MenuLogic.ADULTS -> AdultsScreen"))
         val side = File("src/main/java/com/ipvio/stream/Sidebar.kt").readText()
         assertTrue(side.contains("12 -> {"))
-        assertTrue(side.contains("it != MenuLogic.ADULTS || showAdults"))
+        assertTrue(side.contains("MenuLogic.railIds"))
+        assertTrue(side.contains("nav-adults"))
     }
 }

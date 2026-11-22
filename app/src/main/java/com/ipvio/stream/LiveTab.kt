@@ -153,18 +153,27 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // its flag; bigger ones get a header row (flag, country, channel count) that opens or closes them.
     val hiddenNow = HiddenCats.list.toSet()
     val sections = remember(groups, genres, catVer, hiddenNow, favCats) {
-        LiveCats.sections(groups.filterKeys { it !in favCats && it !in hiddenNow }, genres)
+        val visible = groups.filterKeys { it !in favCats && it !in hiddenNow }.mapValues { (_, l) ->
+            l.filter { !AdultContent.isAdult(it) }
+        }.filterValues { it.isNotEmpty() }
+        LiveCats.sections(visible, genres)
     }
     var expanded by remember { mutableStateOf(LiveCatsUi.initialExpanded(sections, sel)) }
     val showAdultCat = AdultsLogic.showEntry(
         Parental.hideAdult, Parental.pinSet,
         AdultsLogic.hasAdultLive(live) || AdultsLogic.hasAdultLive(PlaylistStore.unfilteredChannels())
     )
-    val sectionNames = AdultsLogic.liveNavNames(
-        LiveCatsUi.flatten(sections, expanded).filter { it !in LiveNavKeys.RESERVED },
-        showAdultCat
+    val names = LiveNavKeys.categoryKeys(
+        showPlaylistPicker = PlaylistStore.lists.size > 1,
+        localsOn = localsOn,
+        savedMarketKeys = savedMkts.map { LocalsKeys.market(it.code) },
+        hasRecordings = recs.isNotEmpty(),
+        listKeys = myLists.map { ChannelListLogic.key(it) },
+        favCats = favCats,
+        sectionKeys = LiveCatsUi.flatten(sections, expanded),
+        showAdults = showAdultCat,
+        showHidden = HiddenCats.list.any { it in groups }
     )
-    val names = (if (PlaylistStore.lists.size > 1) listOf("PL") else emptyList()) + listOf("HOME", "GUIDE", "SEARCH", "MULTI", FAV_CAT) + (if (localsOn) listOf(LocalsKeys.PICKER) + savedMkts.map { LocalsKeys.market(it.code) } else emptyList()) + (if (recs.isNotEmpty()) listOf("REC") else emptyList()) + myLists.map { ChannelListLogic.key(it) } + listOf("NEW", "ALL") + favCats + sectionNames + (if (HiddenCats.list.any { it in groups }) listOf("HIDDEN") else emptyList())
     val curList = ChannelLists.byKey(sel)
     // Own list currently being filled (OK on a channel adds it); declared early because bundling depends on it
     var addTo by remember { mutableStateOf<Int?>(null) }
@@ -394,10 +403,12 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
                     if (n == AdultsLogic.KEY) {
                         CatRow(
                             Lang.tr("Erwachsene"), AdultsLogic.adultLive(liveShown).size, sel == AdultsLogic.KEY,
-                            if (sel == AdultsLogic.KEY) Modifier.focusRequester(ContentFocus.req) else Modifier,
+                            (if (sel == AdultsLogic.KEY) Modifier.focusRequester(ContentFocus.req) else Modifier)
+                                .testTag("live-cat-adults"),
                             onFocus = { sel = AdultsLogic.KEY },
                             onRight = { opened() },
-                            onFav = {}, icon = AIcon.Lock, raw = true
+                            onFav = {}, raw = true,
+                            lead = { MenuIcon(MenuLogic.ADULTS, Color.White, Modifier.size(18.dp)) }
                         ) { opened() }
                         return@itemsIndexed
                     }

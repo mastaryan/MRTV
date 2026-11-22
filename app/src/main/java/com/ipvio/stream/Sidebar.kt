@@ -8,6 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -220,11 +223,11 @@ fun Sidebar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier, activeFocus: Foc
     val fm = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val chans = PlaylistStore.channels
-    val hasAdults = remember(chans, Parental.version) {
+    val hasAdults = remember(chans, Parental.version, LiveCats.version) {
         AdultsLogic.hasAdults(PlaylistStore.unfilteredChannels().ifEmpty { chans })
     }
     val showAdults = AdultsLogic.showEntry(Parental.hideAdult, Parental.pinSet, hasAdults)
-    val visible = AppSettings.menuOrder.filter { it !in AppSettings.menuHidden && (it != MenuLogic.ADULTS || showAdults) }
+    val visible = MenuLogic.railIds(AppSettings.menuOrder.toList(), AppSettings.menuHidden.toList(), showAdults)
     val activeVisible = tab in visible
     // Back into the content: the direction away from the bar
     val outKey = when (pos) { SidebarPrefs.RIGHT -> Key.DirectionLeft; SidebarPrefs.TOP -> Key.DirectionDown; else -> Key.DirectionRight }
@@ -304,7 +307,7 @@ fun Sidebar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier, activeFocus: Foc
         ) {
             Box(Modifier.padding(start = dpx(6)).size(dpx(48)), contentAlignment = Alignment.Center) { BrandMark(Modifier.fillMaxSize()) }
             Spacer(Modifier.height(dpx(34)))
-            Column(verticalArrangement = Arrangement.spacedBy(dpx(10))) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(dpx(10))) {
                 visible.forEach { id ->
                     SideItem(id, MENU_LABELS[id], id == tab, expanded, if (id == tab) Modifier.focusRequester(activeFocus) else Modifier) { onPick(id) }
                 }
@@ -347,7 +350,9 @@ private fun SideItem(id: Int, label: String, active: Boolean, expanded: Boolean,
     // Active: icon in the design color on a tinted surface. Focus: white surface, dark text (clearly "selected").
     val ink = if (f) DS.FocusInk else if (active) Accent1 else SidebarInk
     Row(
-        (if (horizontal) modifier.height(dpx(48)) else modifier.fillMaxWidth().height(dpx(56))).clip(shape)
+        (if (horizontal) modifier.height(dpx(48)) else modifier.fillMaxWidth().height(dpx(56)))
+            .testTag(if (id == MenuLogic.ADULTS) "nav-adults" else "nav-$id")
+            .clip(shape)
             .background(
                 if (f) SolidColor(DS.FocusFill)
                 else if (active) SolidColor(Accent1.copy(alpha = .16f))
