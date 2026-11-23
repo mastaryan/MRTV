@@ -42,6 +42,7 @@ object GuideSearchLogic {
         val q = ChannelSearch.norm(query)
         if (q.isEmpty()) return emptyList()
         val words = q.split(' ').filter { it.isNotEmpty() }
+        val qPacked = ChannelSearch.packed(q)
         val out = ArrayList<Hit>()
         for (c in ChannelSearch.filter(channels, query).take(maxChannels)) out.add(Hit(c, null))
         val shows = ArrayList<Hit>()
@@ -49,7 +50,7 @@ object GuideSearchLogic {
             for (e in Xmltv.forChannel(c.tvgId)) {
                 if (e.end <= nowSec - 3600) continue
                 val t = ChannelSearch.norm(e.title)
-                if (words.all { it in t }) shows.add(Hit(c, e))
+                if (ChannelSearch.matches(t, words, qPacked)) shows.add(Hit(c, e))
             }
             if (shows.size > 600) break
         }

@@ -1,19 +1,22 @@
 package com.ipvio.stream
 
-/** Search index: title lowercased once and without accents/special characters so "Amelie" also finds "Amélie". */
+/** Search index: title lowercased once and without accents so "Amelie" also finds "Amélie".
+ *  [packed] drops punctuation and spaces so "swat" also finds "S.W.A.T." and "spiderman" finds "Spider-Man". */
 class SearchIndex(val all: List<Item>) {
     val keys: Array<String> = Array(all.size) { norm(all[it].title) }
     private val stems: Array<List<String>> = Array(all.size) { tokens(keys[it]) }
     private val compact: Array<String> = Array(all.size) { stems[it].joinToString(" ") }
+    private val packed: Array<String> = Array(all.size) { pack(keys[it]) }
     val byId: Map<String, Item> = all.associateBy { it.id }
 
     fun find(q: String): Triple<List<Item>, List<Item>, List<Item>> {
         val n = norm(q)
         val m = ArrayList<Item>(); val s = ArrayList<Item>(); val l = ArrayList<Item>()
         if (n.isEmpty()) return Triple(m, s, l)
+        val nPacked = pack(n)
         val qt = tokens(n)
         for (i in all.indices) {
-            if (keys[i].contains(n) || (qt.isNotEmpty() && tokenMatch(qt, stems[i]))) {
+            if (hit(i, n, nPacked, qt)) {
                 val it = all[i]
                 when (it.kind) { Kind.MOVIE -> m.add(it); Kind.SERIES -> s.add(it); Kind.LIVE -> l.add(it) }
             }
@@ -26,9 +29,16 @@ class SearchIndex(val all: List<Item>) {
                 val kind = all[i].kind
                 if (kind == Kind.LIVE) continue
                 val key = keys[i]
-                if (key.length < n.length - k || key.contains(n) || (qt.isNotEmpty() && tokenMatch(qt, stems[i]))) continue
-                val d = approxDist(n, key)
-                if (d <= k) hits.add(d to i)
+                if (key.length < n.length - k || hit(i, n, nPacked, qt)) continue
+                // Packed typo distance uses the compacted length, or a dotted query would allow 2 errors on "swat" and hit "Grey's Anatomy"
+                val dKey = approxDist(n, key)
+                val dPacked = if (nPacked.length >= 4 && packed[i].isNotEmpty()) approxDist(nPacked, packed[i]) else Int.MAX_VALUE
+                val d = when {
+                    dKey <= k -> dKey
+                    dPacked <= maxErrors(nPacked.length) -> dPacked
+                    else -> continue
+                }
+                hits.add(d to i)
             }
             hits.sortedWith(compareBy({ it.first }, { keys[it.second].length })).take(FUZZY_MAX).forEach { (_, i) ->
                 val it = all[i]
@@ -43,17 +53,21 @@ class SearchIndex(val all: List<Item>) {
         val n = norm(q)
         val qt = tokens(n)
         val qCompact = if (qt.isNotEmpty()) qt.joinToString(" ") else n
-        if (qCompact.length < 2) return emptyList()
+        val qPacked = pack(n)
+        if (qCompact.length < 2 && qPacked.length < 2) return emptyList()
         val hits = ArrayList<Triple<Int, Int, Int>>() // score, length, index
         for (i in all.indices) {
             val kind = all[i].kind
             if (kind == Kind.LIVE && hits.size >= limit * 3) continue
-            val sc = suggestionScore(qt, stems[i], qCompact, compact[i]) ?: continue
+            val sc = suggestionScore(qt, stems[i], qCompact, compact[i], qPacked, packed[i]) ?: continue
             val bias = if (kind == Kind.LIVE) 20 else 0
             hits.add(Triple(sc + bias, compact[i].length, i))
         }
         return hits.sortedWith(compareBy({ it.first }, { it.second })).take(limit).map { all[it.third] }
     }
+
+    private fun hit(i: Int, n: String, nPacked: String, qt: List<String>): Boolean =
+        keys[i].contains(n) || (nPacked.isNotEmpty() && packed[i].contains(nPacked)) || (qt.isNotEmpty() && tokenMatch(qt, stems[i]))
 
     companion object {
         const val FUZZY_BELOW = 3
@@ -64,6 +78,9 @@ class SearchIndex(val all: List<Item>) {
 
         private val STOP = setOf("the", "of", "a", "an", "and", "to", "for")
         private val SPLIT = Regex("[^a-z0-9]+")
+
+        /** Letters and digits only, so "S.W.A.T." and "swat" both become "swat". */
+        fun pack(normed: String): String = if (normed.isEmpty()) "" else SPLIT.replace(normed, "")
 
         /** Drop small words and a trailing 's' so "house of dragons" matches "House of the Dragon". */
         fun stem(w: String): String =
@@ -91,8 +108,9 @@ class SearchIndex(val all: List<Item>) {
             return short.length >= 4 && long.startsWith(short)
         }
 
-        private fun suggestionScore(qt: List<String>, title: List<String>, qCompact: String, tCompact: String): Int? {
-            if (tCompact.isEmpty()) return null
+        private fun suggestionScore(qt: List<String>, title: List<String>, qCompact: String, tCompact: String, qPacked: String, tPacked: String): Int? {
+            if (tCompact.isEmpty() && tPacked.isEmpty()) return null
+            if (qPacked.isNotEmpty() && tPacked.contains(qPacked)) return 0
             val overlap = if (qt.isEmpty()) 0 else qt.count { q -> title.any { tokEq(q, it) } }
             if (overlap == 0) {
                 if (qCompact.length < 4) return null

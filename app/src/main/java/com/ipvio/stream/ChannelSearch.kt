@@ -23,19 +23,33 @@ object ChannelSearch {
             .replace(MARKS, "").replace("ß", "ss")
             .replace(NONWORD, " ").trim()
 
+    /** Letters and digits only, so a normalized "s w a t" becomes "swat". */
+    fun packed(normed: String): String = if (normed.isEmpty()) "" else normed.replace(" ", "")
+
+    /** Every query word is in [haystackNorm], or the compacted forms match ("swat" ~ "s w a t"). */
+    fun matches(haystackNorm: String, words: List<String>, qPacked: String): Boolean {
+        if (words.isNotEmpty() && words.all { it in haystackNorm }) return true
+        return qPacked.length >= 2 && qPacked in packed(haystackNorm)
+    }
+
     /**
      * Channels whose name (or category) contains every word of [query]. Name matches come first
      * (starts with the query, then word start, then anywhere), category-only matches last.
+     * Compacted names also match, so "swat" finds "S.W.A.T.".
      */
     fun filter(channels: List<Item>, query: String): List<Item> {
         val q = norm(query)
         if (q.isEmpty()) return emptyList()
         val words = q.split(' ').filter { it.isNotEmpty() }
+        val qPacked = packed(q)
         val scored = ArrayList<Pair<Int, Item>>()
         for (c in channels) {
             val name = norm(c.title)
+            val namePacked = packed(name)
+            val packedHit = qPacked.length >= 2 && qPacked in namePacked
             val rank = when {
                 words.all { it in name } -> if (name.startsWith(q)) 0 else if (name.contains(" $q")) 1 else 2
+                packedHit -> if (namePacked.startsWith(qPacked)) 0 else 2
                 words.all { it in name || it in norm(c.group) } -> 3
                 else -> continue
             }
