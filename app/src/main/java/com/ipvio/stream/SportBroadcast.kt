@@ -12,6 +12,10 @@ object SportBroadcast {
 
     fun prewarm(live: List<Item>) { index(live) }
 
+    fun clear() { byNet = emptyMap(); idxSig = 0 }
+
+    internal fun size(): Int = byNet.size
+
     @Synchronized fun index(live: List<Item>): Map<String, List<Item>> {
         val sig = System.identityHashCode(live) * 31 + live.size
         if (sig == idxSig && byNet.isNotEmpty()) return byNet

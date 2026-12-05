@@ -76,13 +76,26 @@ object Mem {
         return r.totalMemory() - r.freeMemory() > r.maxMemory() * limit
     }
 
+    /** Last computed memory tier, or 1 when the device has not been classified yet. */
+    fun knownTier(): Int = if (cachedTier >= 0) cachedTier else 1
+
     /** On memory shortage: empty everything that can be reloaded. */
     fun trim(ctx: Context) {
         runCatching { Coil.imageLoader(ctx).memoryCache?.clear() }
+        trimCaches()
+    }
+
+    /** Index and text caches only (no Context). Safe to call from tests and from [trim]. */
+    fun trimCaches() {
         runCatching { MetaRepo.trim() }
         runCatching { Epg.trim(); EpgFull.trim(); CreditsRepo.trim() }
         runCatching { SportWatch.clearIndexes() }
+        runCatching { ChannelSearch.clearCache() }
+        runCatching { SportData.clearCaches() }
     }
+
+    internal fun resetTierForTest() { cachedTier = -1 }
+    internal fun setTierForTest(tier: Int) { cachedTier = tier }
 }
 
 /**

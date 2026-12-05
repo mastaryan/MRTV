@@ -105,6 +105,7 @@ object SportWatch {
         synchronized(cache) { cache.clear() }
         SportEpgIndex.clear()
         SportChannelMap.clearIndex()
+        SportBroadcast.clear()
         LiveFlags.clear()
     }
 

@@ -12,6 +12,11 @@ object SportEpgIndex {
     @Volatile private var recs: Array<Rec> = emptyArray()
 
     private const val MAX_RECS = 4000
+    private const val MAX_RECS_LOW = 1500
+    /** Title plus a short prefix of the description; long guide blurbs are not kept. */
+    const val NORM_CHARS = 180
+
+    fun maxRecs(tier: Int = Mem.knownTier()): Int = if (tier == 0) MAX_RECS_LOW else MAX_RECS
 
     fun size(): Int = recs.size
 
@@ -31,12 +36,17 @@ object SportEpgIndex {
                 if (!sportCh && !SportLogic.isSportEvent(e.title) && !gameLine(e.title)) continue
                 val key = ch.id + "|" + e.start + "|" + e.title
                 if (!seen.add(key)) continue
-                out.add(Rec(ch, e.start, e.end, e.title, SportData.normCached(e.title + " " + e.desc)))
-                if (out.size >= MAX_RECS || (out.size % 250 == 0 && Mem.heapTight(0.70))) break@loop
+                out.add(Rec(ch, e.start, e.end, e.title, SportData.normCached(clip(e.title, e.desc))))
+                if (out.size >= maxRecs() || (out.size % 250 == 0 && Mem.heapTight(0.70))) break@loop
             }
         }
         recs = out.toTypedArray()
         sig = s
+    }
+
+    internal fun clip(title: String, desc: String): String {
+        val raw = if (desc.isBlank()) title else title + " " + desc
+        return if (raw.length <= NORM_CHARS) raw else raw.substring(0, NORM_CHARS)
     }
 
     private fun gameLine(title: String): Boolean {

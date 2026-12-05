@@ -553,9 +553,19 @@ object SportData {
     private val normCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun normCached(s: String): String {
         normCache[s]?.let { return it }
-        if (normCache.size > 30_000) normCache.clear()
+        if (normCache.size > normCap()) normCache.clear()
         return norm(s).also { normCache[s] = it }
     }
+
+    private fun normCap(tier: Int = Mem.knownTier()): Int = when (tier) { 0 -> 8_000; 1 -> 16_000; else -> 30_000 }
+
+    fun clearCaches() {
+        normCache.clear()
+        keysCache.clear()
+        synchronized(chanCache) { chanCache.clear() }
+    }
+
+    internal fun normCacheSize(): Int = normCache.size
 
     private val keysCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
     fun keysCached(t: Team): List<String> {

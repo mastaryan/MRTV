@@ -10,13 +10,19 @@ object ChannelSearch {
     fun norm(t: String): String {
         normCache[t]?.let { return it }
         val r = normNow(t)
-        if (normCache.size > 200_000) normCache.clear()
+        if (normCache.size > cap()) normCache.clear()
         normCache[t] = r
         return r
     }
 
     // Normalized channel names and categories: computed once instead of for every channel on every typed letter
     private val normCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Fewer kept names on a 1 GB Fire Stick than on a box with spare RAM. */
+    internal fun cap(tier: Int = Mem.knownTier()): Int = when (tier) { 0 -> 8_000; 1 -> 20_000; else -> 40_000 }
+
+    fun clearCache() { normCache.clear() }
+    internal fun cacheSize(): Int = normCache.size
 
     private fun normNow(t: String): String =
         java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)
