@@ -115,6 +115,7 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     SportLeagues.init(ctx)
     SportHubFavs.init(ctx)
     SportFix.init(ctx)
+    SportChannelMap.init(ctx)
     var tab by remember { mutableIntStateOf(HubMemory.tab) }
     var sport by remember { mutableStateOf(HubMemory.sport) }
     var retry by remember { mutableIntStateOf(0) }
@@ -126,7 +127,7 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     }
     // Rows only look up a precomputed map; this fills it off the main thread (20,000+ channels must never be scanned while drawing).
     @Suppress("UNUSED_VARIABLE") val matchVer = SportWatch.matchVersion
-    LaunchedEffect(live) { withContext(Dispatchers.Default) { SportWatch.prewarm(live) } }
+    LaunchedEffect(live) { withContext(Dispatchers.Default) { SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }) } }
 
     // Today's games of all active leagues, each league with its own refresh interval
     val leaguesKey = SportLeagues.off.joinToString("|")
@@ -159,7 +160,9 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     LaunchedEffect(live, Xmltv.channelCount) {
         while (true) {
             val s = withContext(Dispatchers.Default) {
-                SportLogic.slots(live, { Xmltv.forChannel(it.tvgId) }, System.currentTimeMillis() / 1000, 48 * 3600L, 600)
+                val now = System.currentTimeMillis() / 1000
+                SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }, now)
+                SportLogic.slots(live, { Xmltv.forChannel(it.tvgId) }, now, 48 * 3600L, 600)
             }
             SportWatch.setSlots(s.first + s.second)
             delay(60_000)

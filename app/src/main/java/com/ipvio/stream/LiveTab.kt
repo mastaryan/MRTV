@@ -125,6 +125,11 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
         savedMkts.forEach { add(it) }
         SportWatch.setLocalHints(hints.distinct())
     }
+    androidx.compose.runtime.LaunchedEffect(live, Xmltv.channelCount, DeadLinks.version) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            LiveFlags.prewarm(live, { Xmltv.forChannel(it.tvgId) }, System.currentTimeMillis() / 1000)
+        }
+    }
     ChannelLists.init(ctx)
     remember { LiveQuality.init(ctx) }
     // Last chosen category / list (round 14): the same one again after Back from the player and after a restart
@@ -194,7 +199,7 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val searchRes by produceState(if (addTo != null && query.isBlank()) liveShown else emptyList(), liveShown, query, addTo, searchOn) {
         if (!searchOn) return@produceState
         value = if (addTo != null && query.isBlank()) liveShown
-            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ChannelSearch.filter(liveShown, query) }
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LiveFlags.demote(ChannelSearch.filter(liveShown, query)) }
     }
     // US locals: the chosen market's local channels, matched in the background (name, or a "Locals | City" category)
     val market = catalog?.market(LocalsKeys.codeOf(sel))
@@ -246,7 +251,11 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     // Quality variants of one channel as a single row (not in favorites, own lists, recordings or while filling a list)
     val bundleOn = General.bundleLive && sel != FAV_CAT && sel != "REC" && curList == null && addTo == null
     val bundled = remember(rawList, bundleOn) { if (bundleOn) LiveBundleLogic.bundle(rawList) else null }
-    val list = bundled?.list ?: rawList
+    val flagVer = LiveFlags.version
+    val list = remember(bundled, rawList, bundleOn, sel, flagVer) {
+        val base = bundled?.list ?: rawList
+        if (sel == FAV_CAT || sel == "REC" || curList != null || sel == AdultsLogic.KEY) base else LiveFlags.demote(base)
+    }
     val variantsOf = bundled?.variants.orEmpty()
     // requestFocus() returns false (no exception) when the row is not composed (scrolled away). Check that result,
     // otherwise runCatching reports success and no retry happens.
@@ -881,7 +890,7 @@ private fun RowScope.ChannelLineContent(item: Item, variants: List<Item>, hidden
         Text("Ausgeblendet", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
     if (Catchup.version >= 0 && Catchup.has(item)) AppIcon(AIcon.Catchup, Accent2, size = 20.dp)
-    if (DeadLinks.isDead(item.url)) AppIcon(AIcon.Warning, DS.Gold, size = 20.dp)
+    if (DeadLinks.isDead(item.url) || LiveFlags.isFlagged(item)) AppIcon(AIcon.Warning, DS.Gold, size = 20.dp)
     if (MobilePrefs.mobile) {
         // Touch: a visible star (48 dp target) adds / removes the channel from Favorites. Not focusable: D-pad unchanged.
         val ctx = LocalContext.current

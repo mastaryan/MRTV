@@ -559,11 +559,11 @@ object SportData {
 
     private val keysCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
     fun keysCached(t: Team): List<String> {
-        val k = t.id + "|" + t.name + "|" + t.short
+        val k = t.id + "|" + t.name + "|" + t.short + "|" + t.abbr + "|" + SportChannelMap.current().version
         return keysCache.getOrPut(k) { if (keysCache.size > 5_000) keysCache.clear(); keys(t) }
     }
 
-    /** Search terms for a team: short name, full name, last and first word (if not too general). */
+    /** Search terms for a team: short name, full name, last and first word (if not too general), abbreviation, and map aliases. */
     fun keys(t: Team): List<String> {
         val out = ArrayList<String>()
         val short = norm(t.short)
@@ -573,6 +573,14 @@ object SportData {
         if (last.length >= 5 && last !in GENERIC) out.add(last)
         val first = full.split(" ").firstOrNull().orEmpty()
         if (first.length >= 5 && first !in GENERIC) out.add(first)
+        val abbr = norm(t.abbr)
+        if (abbr.length >= 3 && abbr !in GENERIC) out.add(abbr)
+        for (src in listOf(t.name, t.short, t.abbr).filter { it.isNotBlank() }) {
+            for (a in SportChannelMap.aliasesOf(src)) {
+                val n = norm(a)
+                if (n.length >= 3) out.add(n)
+            }
+        }
         return out.filter { it.length >= 3 }.distinct()
     }
 

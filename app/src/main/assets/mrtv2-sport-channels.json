@@ -1,0 +1,39 @@
+{
+  "schema": "mrtv.sport-channels/1",
+  "version": 1,
+  "networks": [
+    {"id": "SECN", "names": ["SEC Network", "SECN", "SEC Net"], "patterns": ["sec network", "secn", "sec net"]},
+    {"id": "SECN+", "names": ["SEC Network+", "SECN+", "SEC Network Plus"], "patterns": ["sec network plus", "secn plus", "secn+"]},
+    {"id": "ACCN", "names": ["ACC Network", "ACCN"], "patterns": ["acc network", "accn", "acc net"]},
+    {"id": "BTN", "names": ["Big Ten Network", "BTN"], "patterns": ["big ten network", "big10 network", "btn"]},
+    {"id": "TNT", "names": ["TNT"], "patterns": ["tnt"]},
+    {"id": "TBS", "names": ["TBS"], "patterns": ["tbs"]},
+    {"id": "USA", "names": ["USA Network", "USA"], "patterns": ["usa network"]},
+    {"id": "CW", "names": ["The CW", "CW"], "patterns": ["the cw", "cw network"]},
+    {"id": "ION", "names": ["ION", "Ion"], "patterns": ["ion"]},
+    {"id": "REDZONE", "names": ["NFL RedZone", "RedZone"], "patterns": ["redzone", "red zone"]}
+  ],
+  "aliases": [
+    {"names": ["Appalachian State Mountaineers"], "also": ["App State", "Appalachian State", "App State Mountaineers", "APP"]},
+    {"names": ["Mississippi Rebels"], "also": ["Ole Miss", "Ole Miss Rebels"]},
+    {"names": ["Pittsburgh Panthers"], "also": ["Pitt", "Pitt Panthers"]},
+    {"names": ["Connecticut Huskies"], "also": ["UConn", "UConn Huskies"]},
+    {"names": ["Miami Hurricanes"], "also": ["Miami (FL)", "Miami Florida"]},
+    {"names": ["Miami RedHawks"], "also": ["Miami (OH)", "Miami Ohio", "Miami (Ohio)"]},
+    {"names": ["Louisiana State Tigers"], "also": ["LSU", "LSU Tigers"]},
+    {"names": ["Southern California Trojans"], "also": ["USC Trojans"]},
+    {"names": ["Texas Christian Horned Frogs"], "also": ["TCU", "TCU Horned Frogs"]},
+    {"names": ["Southern Methodist Mustangs"], "also": ["SMU", "SMU Mustangs"]},
+    {"names": ["Brigham Young Cougars"], "also": ["BYU", "BYU Cougars"]},
+    {"names": ["North Carolina Tar Heels"], "also": ["UNC", "UNC Tar Heels", "Carolina Tar Heels"]},
+    {"names": ["Virginia Tech Hokies"], "also": ["VT Hokies"]},
+    {"names": ["Kentucky Wildcats"], "also": ["UK Wildcats"]}
+  ],
+  "routes": [
+    {"league": "College Football", "broadcast": "SEC Network", "prefer": ["sec network", "secn"], "avoid": ["espn2", "espn u", "acc network"]},
+    {"league": "College Basketball", "broadcast": "SEC Network", "prefer": ["sec network", "secn"], "avoid": ["espn2", "acc network"]},
+    {"league": "College Football", "broadcast": "ACC Network", "prefer": ["acc network", "accn"], "avoid": ["sec network"]},
+    {"league": "NFL", "broadcast": "NFL RedZone", "prefer": ["redzone", "red zone"]}
+  ],
+  "streaming": ["espn+", "espn plus", "peacock", "paramount+", "paramount plus", "apple tv", "apple tv+", "amazon", "prime video", "youtube", "netflix"]
+}

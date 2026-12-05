@@ -99,4 +99,6 @@ Für dieses Spiel nicht zeigen¦Don't show for this game¦Bu maç için gösterm
 „Nur Favoriten“: nur Spiele deiner Lieblingsteams. „An“: auch Spiele, die du für die Ergebnis-Einblendung ausgewählt hast. Schließt du einen Hinweis, kommen für dieses Spiel keine weiteren, bis es vorbei ist.¦"Favorites only": only games of your favorite teams. "On": also games you picked for the score overlay. If you close a note, that game sends no more until it ends.
 Menü: Optionen · Zurück: schließen¦Menu: options · Back: close¦Menü: seçenekler · Geri: kapat¦Meni: opcije · Nazad: zatvori¦Izbornik: opcije · Natrag: zatvori¦Meni: opcije · Nazad: zatvori¦Menú: opciones · Atrás: cerrar¦Menu : options · Retour : fermer¦Menu: opzioni · Indietro: chiudi¦Menu: opties · Terug: sluiten
 Erwachsene¦Adults¦Yetişkin¦Odrasli¦Odrasli¦Odrasli¦Adultos¦Adultes¦Adulti¦Volwassenen
+Aus der Senderliste¦From the channel map
+Altes Listing¦Old listing
 """

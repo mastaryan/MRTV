@@ -9,6 +9,7 @@ object SportLogic {
     private val CHANNEL = Regex(
         """\b(sports?|spor|sportklub|sportdigital|deportes?|esportes?|sportivo)\b|eurosport|dazn|espn|bein\s?sports?|sky\s?sports?|supersport|""" +
             """ziggo\s?sport|setanta|\btsn\d?\b|arena\s?sport|nova\s?sport|polsat\s?sport|eleven\s?sports?|\bfox\s?sports?\b|""" +
+            """sec\s?network|\bsecn\b|acc\s?network|\baccn\b|big\s?ten\s?network|\bbtn\b|longhorn\s?network|""" +
             """laliga|bundesliga|premier\s?league|champions\s?league|\b(nba|nfl|nhl|mlb|ufc|wwe|f1|motogp|ppv)\b|formula\s?1|formel\s?1|""" +
             """\b(tennis|golf|rugby|cricket|racing|fight|fußball|fussball|football|soccer|futbol|calcio|darts|snooker)\b|""" +
             com.ipvio.stream.locals.CollegeHoops.PATTERN,
@@ -21,6 +22,7 @@ object SportLogic {
             """motogp|nba|nfl|nhl|mlb|ufc|wwe|boxen|boxing|tennis|wimbledon|roland\s?garros|us\s?open|australian\s?open|""" +
             """handball|basketball|volleyball|eishockey|ice\s?hockey|biathlon|ski\s?alpin|skispringen|tour\s?de\s?france|radsport|""" +
             """darts|snooker|golf|rugby|cricket|sportschau|sportstudio|live:\s|fußball|fussball|football|soccer)\b|""" +
+            """ncaaf|cfb|college\s?football|""" +
             com.ipvio.stream.locals.CollegeHoops.PATTERN,
         RegexOption.IGNORE_CASE
     )
