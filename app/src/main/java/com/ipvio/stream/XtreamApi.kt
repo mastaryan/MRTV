@@ -13,7 +13,8 @@ import java.io.Writer
  * Loads an Xtream login via player_api.php and writes a list in get.php format from it (see [XtreamLogic]).
  * Large responses (tens of thousands of movies) are read entry by entry and written immediately, never completely in memory.
  */
-class XtreamApi(private val client: OkHttpClient, private val ua: String) {
+class XtreamApi(private val client: OkHttpClient, private val ua: String, authClient: OkHttpClient? = null) {
+    private val authClient = authClient ?: AuthLogic.client(client)
 
     /** Progress: text for the loading screen. */
     var onPhase: (String) -> Unit = {}
@@ -55,13 +56,25 @@ class XtreamApi(private val client: OkHttpClient, private val ua: String) {
         }
     }
 
-    /** Checks the login. Throws an understandable message if the login is rejected. */
+    /** Checks the login on the short-timeout auth client. Throws if the login is rejected or the server cannot be reached. */
     fun verify(a: XtreamLogic.Acct) {
-        val body = text(XtreamLogic.api(a))
-        val o = runCatching { JSONObject(body) }.getOrNull() ?: throw PlaylistError("Die Schnittstelle des Anbieters antwortet nicht wie erwartet.")
-        val ui = o.optJSONObject("user_info")
-        val ok = XtreamLogic.authOk(ui?.opt("auth")?.toString(), ui?.optString("status"))
-        if (ok == false) throw PlaylistError("Zugang abgelehnt. Benutzername, Passwort oder Abo prüfen.")
+        AuthLogic.withWatchdog(cancel = { cancelAll() }) {
+            val body = authText(XtreamLogic.api(a))
+            val o = runCatching { JSONObject(body) }.getOrNull() ?: throw PlaylistError("Die Schnittstelle des Anbieters antwortet nicht wie erwartet.")
+            val ui = o.optJSONObject("user_info")
+            val ok = XtreamLogic.authOk(ui?.opt("auth")?.toString(), ui?.optString("status"))
+            if (ok == false) throw PlaylistError("Zugang abgelehnt. Benutzername, Passwort oder Abo prüfen.")
+        }
+    }
+
+    private fun authText(url: String): String {
+        val c = authClient.newCall(req(url))
+        calls.add(c)
+        if (stopped) c.cancel()
+        exec(c) { r ->
+            if (!r.isSuccessful) throw PlaylistError(PlaylistLogic.httpError(r.code))
+            return AuthLogic.readCapped(r.body)
+        }
     }
 
     private fun categories(a: XtreamLogic.Acct, action: String): Map<String, String> {

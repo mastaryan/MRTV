@@ -101,4 +101,5 @@ Menü: Optionen · Zurück: schließen¦Menu: options · Back: close¦Menü: se�
 Erwachsene¦Adults¦Yetişkin¦Odrasli¦Odrasli¦Odrasli¦Adultos¦Adultes¦Adulti¦Volwassenen
 Aus der Senderliste¦From the channel map
 Altes Listing¦Old listing
+Server nicht erreichbar.¦Can't reach the server
 """
