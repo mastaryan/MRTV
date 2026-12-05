@@ -13,11 +13,13 @@ import java.util.TimeZone
  * Fantasy points on the Sports team Roster page (2.0.7). Public ESPN fantasy "league defaults" (no league, no login):
  * NFL = PPR (ffl leaguedefaults/3): this week's projection (statSourceId 1) and actual points (statSourceId 0), plus the D/ST line.
  * NBA = points league (fba leaguedefaults/2): season projection per game and the sum of this week's game days.
- * Only loaded when the Roster tab is open, off the main thread, cached; any failure just hides the column.
+ * MLB = points league (flb leaguedefaults/1): season projection per game and the sum of this week's games.
+ * Only these three leagues; any other roster hides the column. Loaded when the Roster tab is open, off the main thread, cached.
  */
 object SportFantasy {
     const val NFL = 1
     const val NBA = 2
+    const val MLB = 3
     /** D/ST "player": position 16; its id is -(16000 + ESPN team id) (checked for all 32 teams, no exceptions in 2026). */
     const val DST_POS = 16
     fun dstId(teamId: Int) = -(16000 + teamId)
@@ -26,11 +28,18 @@ object SportFantasy {
     class Line(val proj: Double?, val actual: Double?)
     class Table(val kind: Int, val byId: Map<String, Line>, val dst: Line?)
 
-    fun kindOf(path: String): Int = when (path) { "football/nfl" -> NFL; "basketball/nba" -> NBA; else -> 0 }
+    fun kindOf(path: String): Int = when (path) {
+        "football/nfl" -> NFL
+        "basketball/nba" -> NBA
+        "baseball/mlb" -> MLB
+        else -> 0
+    }
 
     private const val BASE = "https://lm-api-reads.fantasy.espn.com/apis/v3/games"
-    private fun game(kind: Int) = if (kind == NFL) "ffl" else "fba"
-    private fun defaults(kind: Int) = if (kind == NFL) 3 else 2
+    private fun game(kind: Int) = when (kind) { NFL -> "ffl"; NBA -> "fba"; else -> "flb" }
+    private fun defaults(kind: Int) = when (kind) { NFL -> 3; NBA -> 2; else -> 1 }
+    internal fun gamePath(kind: Int) = game(kind)
+    internal fun defaultsId(kind: Int) = defaults(kind)
 
     // ── pure parts (unit-tested) ──
     /** (season, current scoring period) from /apis/v3/games/{ffl|fba}. */
@@ -93,6 +102,10 @@ object SportFantasy {
         }
         return if (map.isEmpty()) null else Table(NBA, map, null)
     }
+
+    /** MLB: same points-league shape as NBA (season projection per game, sum of this week's games). */
+    fun parseMlb(o: JSONObject?, season: Int, weekGames: Set<String>): Table? =
+        parseNba(o, season, weekGames)?.let { Table(MLB, it.byId, null) }
 
     /** Monday 00:00 (US Eastern, like ESPN fantasy weeks) of the week containing [nowSec], in seconds. */
     fun weekStart(nowSec: Long): Long {
@@ -164,7 +177,11 @@ object SportFantasy {
                     val url = "$BASE/${game(kind)}/seasons/$season/segments/0/leaguedefaults/${defaults(kind)}?view=kona_player_info" +
                         (if (kind == NFL) "&scoringPeriodId=$period" else "")
                     val o = http(url, f)
-                    if (kind == NFL) parseNfl(o, season, period, tid) else parseNba(o, season, wk.map { it.id }.toSet())
+                    when (kind) {
+                        NFL -> parseNfl(o, season, period, tid)
+                        MLB -> parseMlb(o, season, wk.map { it.id }.toSet())
+                        else -> parseNba(o, season, wk.map { it.id }.toSet())
+                    }
                 }.getOrNull()
             }.also { t ->
                 synchronized(tables) {
