@@ -39,7 +39,7 @@ import java.util.TimeZone
 
 /** MR TV 2 (2.0.6): logic of the Sports Hub side rail (Android-free, unit tested). */
 object SportRailLogic {
-    /** Rail entries: null = "All", then the sports A–Z. */
+    /** Rail entries: null = "All", then the sports US-first (NFL first, soccer last). */
     fun entries(): List<String?> = listOf<String?>(null) + SportData.SPORTS.map { it.key }
 
     /** Team sports (Teams tab rail: no "All", no F1/Golf/Tennis/UFC). */

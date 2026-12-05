@@ -537,7 +537,7 @@ object SportNews {
 
 // ───────────────────────── Tabs: Leagues, Teams, Favorites ─────────────────────────
 
-/** Leagues tab (2.0.6): sports A–Z ("Soccer", not "Football (soccer)"), leagues A–Z inside each; OK opens the League Center. */
+/** Leagues tab: sports in US-first rail order ("Soccer", not "Football (soccer)"), leagues A–Z inside each; OK opens the League Center. */
 @Composable
 internal fun HubLeagues(hub: HubCtx) {
     LazyColumn(contentPadding = PaddingValues(horizontal = DS.PageX, vertical = dpx(8)), verticalArrangement = Arrangement.spacedBy(dpx(14))) {

@@ -33,8 +33,8 @@ class Release206Test {
 
     // ───── sports rail ─────
 
-    @Test fun rail_az_withAll_andNewLeagues() {
-        assertEquals(listOf("All", "CBASE", "CBB", "CFB", "CSOFT", "F1", "Golf", "MLB", "MLS", "NBA", "NFL", "NHL", "Soccer", "Tennis", "UFC", "WCBB", "WNBA"),
+    @Test fun rail_usFirst_withAll_andNewLeagues() {
+        assertEquals(listOf("All", "NFL", "NBA", "CFB", "CBB", "MLB", "NHL", "WCBB", "WNBA", "CBASE", "CSOFT", "MLS", "Golf", "UFC", "Tennis", "F1", "Soccer"),
             SportRailLogic.entries().map { SportRailLogic.label(it) })
         assertEquals("basketball/womens-college-basketball", SportData.league("Women's College Basketball")!!.path)
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261110&groups=50",

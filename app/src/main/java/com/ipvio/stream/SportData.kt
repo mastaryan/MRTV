@@ -63,15 +63,15 @@ object SportData {
                  val query: String = "", val leaders: Boolean = true)
 
     /**
-     * MR TV 2 (2.0.6): the sports of the hub's side rail, A–Z, nothing grouped (NBA, college and women's basketball are
-     * separate, college football is not under the NFL). Labels are English and shown as they are.
+     * Sports of the hub's side rail, US-first: NFL leads, soccer is last. Nothing is grouped (NBA, college and women's
+     * basketball stay separate, college football is not under the NFL). Labels are English and shown as they are.
      */
     class Sport(val key: String, val label: String)
 
     val SPORTS = listOf(
-        Sport("cbase", "CBASE"), Sport("cbb", "CBB"), Sport("cfb", "CFB"), Sport("csoft", "CSOFT"), Sport("f1", "F1"), Sport("golf", "Golf"),
-        Sport("mlb", "MLB"), Sport("mls", "MLS"), Sport("nba", "NBA"), Sport("nfl", "NFL"), Sport("nhl", "NHL"),
-        Sport("soccer", "Soccer"), Sport("tennis", "Tennis"), Sport("ufc", "UFC"), Sport("wcbb", "WCBB"), Sport("wnba", "WNBA")
+        Sport("nfl", "NFL"), Sport("nba", "NBA"), Sport("cfb", "CFB"), Sport("cbb", "CBB"), Sport("mlb", "MLB"), Sport("nhl", "NHL"),
+        Sport("wcbb", "WCBB"), Sport("wnba", "WNBA"), Sport("cbase", "CBASE"), Sport("csoft", "CSOFT"), Sport("mls", "MLS"),
+        Sport("golf", "Golf"), Sport("ufc", "UFC"), Sport("tennis", "Tennis"), Sport("f1", "F1"), Sport("soccer", "Soccer")
     )
 
     /** Long names of the rail's short labels (Leagues tab headings, accessibility). */
@@ -120,7 +120,7 @@ object SportData {
     fun kindOf(g: Game): Int = leagueOf(g)?.kind ?: KIND_TEAM
     fun sportLabel(key: String): String = SPORT_LONG[key] ?: SPORTS.firstOrNull { it.key == key }?.label ?: key
 
-    /** Leagues of the Leagues tab: by sport A–Z, leagues A–Z inside a sport. */
+    /** Leagues of the Leagues tab: sports in rail order (US-first), leagues A–Z inside a sport. */
     fun leaguesAz(): List<Pair<Sport, List<League>>> = SPORTS.map { s -> s to LEAGUES.filter { it.sport == s.key }.sortedBy { it.name.lowercase() } }.filter { it.second.isNotEmpty() }
 
     /** League logos as delivered by the scoreboard (path → URL). No URL is built by hand. */
