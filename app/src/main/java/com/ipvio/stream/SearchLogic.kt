@@ -12,7 +12,7 @@ class SearchIndex(val all: List<Item>) {
     fun find(q: String): Triple<List<Item>, List<Item>, List<Item>> {
         val n = norm(q)
         val m = ArrayList<Item>(); val s = ArrayList<Item>(); val l = ArrayList<Item>()
-        if (n.isEmpty()) return Triple(m, s, l)
+        if (n.isEmpty() || tooShort(q)) return Triple(m, s, l)
         val nPacked = pack(n)
         val qt = tokens(n)
         for (i in all.indices) {
@@ -72,6 +72,10 @@ class SearchIndex(val all: List<Item>) {
     companion object {
         const val FUZZY_BELOW = 3
         const val FUZZY_MAX = 40
+        const val MIN_QUERY = 2
+
+        /** A query with fewer than two letters or digits is ignored (avoids a wall of "s" hits). */
+        fun tooShort(q: String): Boolean = pack(norm(q)).length < MIN_QUERY
 
         /** Allowed typos per search length: 4–5 characters = 1, from 6 = 2. */
         fun maxErrors(len: Int): Int = if (len >= 6) 2 else 1
@@ -156,11 +160,8 @@ class WordSuggest(items: List<Item>) {
 
     init {
         val m = HashMap<String, Int>()
-        val sep = Regex("[^\\p{L}\\p{N}]+")
-        for (it in items) for (w in it.title.lowercase(java.util.Locale.ROOT).split(sep)) {
-            if (w.length >= 3 && !w.all { c -> c.isDigit() }) m[w] = (m[w] ?: 0) + 1
-        }
-        val keys = m.keys.sorted()
+        for (it in items) for (w in wordsOf(it.title)) m[w] = (m[w] ?: 0) + 1
+                val keys = m.keys.sorted()
         words = keys.toTypedArray()
         counts = IntArray(keys.size) { m[keys[it]] ?: 0 }
     }
@@ -178,6 +179,20 @@ class WordSuggest(items: List<Item>) {
     }
 
     companion object {
+        private val SEP = Regex("[^\\p{L}\\p{N}]+")
+
+        /** Words used as suggestion chips: ordinary 3+ letter tokens, plus a packed form of dotted titles (S.W.A.T. → swat). */
+        fun wordsOf(title: String): List<String> {
+            val parts = title.lowercase(java.util.Locale.ROOT).split(SEP).filter { it.isNotEmpty() }
+            val out = ArrayList<String>()
+            for (w in parts) if (w.length >= 3 && !w.all { it.isDigit() }) out.add(w)
+            val packed = SearchIndex.pack(SearchIndex.norm(title))
+            if (packed.length >= 3 && !packed.all { it.isDigit() } && parts.isNotEmpty() && parts.all { it.length <= 1 }) {
+                if (packed !in out) out.add(packed)
+            }
+            return out
+        }
+
         /** Replaces the last word of [query] with [word] and adds a space. */
         fun apply(query: String, word: String): String {
             val cut = query.trimEnd().lastIndexOf(' ')

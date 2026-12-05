@@ -40,9 +40,9 @@ object GuideSearchLogic {
 
     fun search(channels: List<Item>, query: String, nowSec: Long, limit: Int = 60, maxChannels: Int = 150): List<Hit> {
         val q = ChannelSearch.norm(query)
-        if (q.isEmpty()) return emptyList()
-        val words = q.split(' ').filter { it.isNotEmpty() }
         val qPacked = ChannelSearch.packed(q)
+        if (q.isEmpty() || qPacked.length < 2) return emptyList()
+        val words = q.split(' ').filter { it.isNotEmpty() }
         val out = ArrayList<Hit>()
         for (c in ChannelSearch.filter(channels, query).take(maxChannels)) out.add(Hit(c, null))
         val shows = ArrayList<Hit>()

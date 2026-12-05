@@ -39,18 +39,21 @@ object ChannelSearch {
      */
     fun filter(channels: List<Item>, query: String): List<Item> {
         val q = norm(query)
-        if (q.isEmpty()) return emptyList()
-        val words = q.split(' ').filter { it.isNotEmpty() }
         val qPacked = packed(q)
+        if (q.isEmpty() || qPacked.length < 2) return emptyList()
+        val words = q.split(' ').filter { it.isNotEmpty() }
         val scored = ArrayList<Pair<Int, Item>>()
         for (c in channels) {
             val name = norm(c.title)
             val namePacked = packed(name)
+            val group = norm(c.group)
+            val groupPacked = packed(group)
             val packedHit = qPacked.length >= 2 && qPacked in namePacked
+            val packedGroupHit = qPacked.length >= 2 && qPacked in groupPacked
             val rank = when {
                 words.all { it in name } -> if (name.startsWith(q)) 0 else if (name.contains(" $q")) 1 else 2
                 packedHit -> if (namePacked.startsWith(qPacked)) 0 else 2
-                words.all { it in name || it in norm(c.group) } -> 3
+                words.all { it in name || it in group } || packedGroupHit -> 3
                 else -> continue
             }
             scored.add(rank to c)
