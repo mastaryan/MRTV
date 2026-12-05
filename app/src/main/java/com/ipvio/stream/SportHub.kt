@@ -271,8 +271,8 @@ private fun buildOverview(raw: List<SportData.Game>, hub: HubCtx, sport: String?
     upcoming.take(30).forEach { ch(it) }
     val finals = games.filter { it.state == 2 }.sortedByDescending { it.start }
     val top = featured(games) { ch(it) }
-    val popular = SportData.POPULAR.mapNotNull { SportData.league(it) }.filter { SportLeagues.on(it) && (sport == null || it.sport == sport) }
-        .ifEmpty { if (sport == null) emptyList() else SportData.LEAGUES.filter { SportLeagues.on(it) && it.sport == sport } }
+    val popular = SportData.POPULAR.mapNotNull { SportData.league(it) }.filter { SportLeagues.visible(it) && (sport == null || it.sport == sport) }
+        .ifEmpty { if (sport == null) emptyList() else SportData.LEAGUES.filter { SportLeagues.visible(it) && it.sport == sport } }
     val newsLeagues = (popular.filter { p -> games.any { it.league == p.name } } + games.mapNotNull { SportData.leagueOf(it) }).distinctBy { it.path }
     val counts = games.groupingBy { SportData.sportOf(it) }.eachCount()
     return HubOverviewModel(games, liveMine, upcoming, finals, top, hasCh.filterValues { it }.keys, popular, newsLeagues, counts)

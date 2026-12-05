@@ -738,7 +738,11 @@ object SportLeagues {
     }
 
     fun on(l: SportData.League) = l.name !in off
-    fun enabled(): List<SportData.League> = SportData.LEAGUES.filter { on(it) }
+    /** User has not turned this league off, and it is in season (or already has games). */
+    fun visible(l: SportData.League, nowMs: Long = System.currentTimeMillis(), hasGames: Boolean = false): Boolean =
+        on(l) && SportSeason.inSeason(l, nowMs, hasGames)
+    fun enabled(nowMs: Long = System.currentTimeMillis()): List<SportData.League> =
+        SportData.LEAGUES.filter { visible(it, nowMs) }
 
     fun toggle(c: Context, l: SportData.League) {
         init(c)
