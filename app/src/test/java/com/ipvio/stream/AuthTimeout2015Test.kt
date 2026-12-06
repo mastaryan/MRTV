@@ -21,6 +21,13 @@ class AuthTimeout2015Test {
         assertSame(AuthDns, c.dns)
     }
 
+    @Test fun authDnsDoesNotLeakIntoSharedOrPlaylistClients() {
+        assertNotSame("IPv4-first DNS must stay on the auth client only", AuthDns, Net.base.dns)
+        val playlist = Net.withTimeouts(20, 120)
+        assertNotSame(AuthDns, playlist.dns)
+        assertSame("newBuilder must not mutate the shared client", Net.base.dns, playlist.dns)
+    }
+
     @Test fun preferIpv4PutsV4First() {
         val v4 = InetAddress.getByName("1.2.3.4")
         val v6 = InetAddress.getByName("2001:db8::1")
