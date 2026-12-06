@@ -94,11 +94,14 @@ fun LiveTab(liveAll: List<Item>, groupsAll: Map<String, List<Item>>, favsAll: Li
     val hidVer = HiddenChannels.version
     // PIN-locked adult channels stay out of "All channels" and Home, but stay in their Adults category,
     // and the in-tab name search still finds them (they play after the PIN).
-    val liveShown = remember(live, hidVer) { HiddenChannels.visible(live) }
+    val liveShown = remember(live, hidVer) { HiddenFeeds.visible(HiddenChannels.visible(live)) }
     val liveVis = remember(liveShown, Parental.version) { AdultContent.strip(liveShown) } // Home / All never list adult titles
-    val groups = remember(groupsAll, srcK) {
-        if (srcK < 0) groupsAll else LinkedHashMap<String, List<Item>>().also { m ->
+    val groups = remember(groupsAll, srcK, hidVer) {
+        val src = if (srcK < 0) groupsAll else LinkedHashMap<String, List<Item>>().also { m ->
             for ((g, l) in groupsAll) { val f = l.filter { it.src == srcK }; if (f.isNotEmpty()) m[g] = f }
+        }
+        LinkedHashMap<String, List<Item>>().also { m ->
+            for ((g, l) in src) { val f = HiddenFeeds.visible(l); if (f.isNotEmpty()) m[g] = f }
         }
     }
     // MR TV 2 (2.0.6): clean categories by country (flags, English labels, icons) and virtual groups such as ESPN,

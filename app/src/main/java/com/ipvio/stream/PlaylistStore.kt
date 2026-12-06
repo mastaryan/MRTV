@@ -66,7 +66,7 @@ object PlaylistStore {
      */
     private fun setItems(l: List<Item>, shown: List<Item>? = null) {
         LibMatch.reset()
-        AdultContent.index(l)
+        AdultContent.index(l); HiddenFeeds.index(l)
         filtered = shown ?: shownOf(l); filteredFor = l; filteredVer = filterVer(); filteredBase = baseVer()
         rawChannels = l
     }
@@ -113,7 +113,7 @@ object PlaylistStore {
     internal fun shownOf(l: List<Item>): List<Item> {
         // MR TV 2 (2.0.10): with a PIN set, Hide locks adult titles instead of removing them (see [Parental.lockInsteadOfHide]):
         // they stay in their Adults category and ask for the PIN before playing
-        AdultContent.index(l)
+        AdultContent.index(l); HiddenFeeds.index(l)
         var r = if (Parental.hideAdult && !Parental.pinSet) Parental.filter(l) else l
         if (DeadLinks.hide) r = DeadLinks.filter(r)
         if (!IgnoredGroups.isEmpty) r = IgnoredGroups.filter(r)

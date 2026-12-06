@@ -80,9 +80,9 @@ object SportWatch {
     private var sportSig = 0
     private var sportList: List<Item> = emptyList()
     private fun sportChannels(live: List<Item>): List<Item> {
-        val sig = System.identityHashCode(live) * 31 + live.size
+        val sig = System.identityHashCode(live) * 31 + live.size * 31 + HiddenFeeds.version
         synchronized(this) {
-            if (sig != sportSig) { sportList = live.filter { SportLogic.isSportChannel(it) }; sportSig = sig }
+            if (sig != sportSig) { sportList = HiddenFeeds.visible(live.filter { SportLogic.isSportChannel(it) }); sportSig = sig }
             return sportList
         }
     }
@@ -131,7 +131,7 @@ object SportWatch {
     fun channelsCached(g: SportData.Game, live: List<Item>): List<Item> = playable(hitsCached(g, live))
 
     private fun cacheSig(g: SportData.Game, live: List<Item>, fixed: String?): Int =
-        (((System.identityHashCode(live) * 31 + live.size) * 31 + version) * 31 + (fixed?.hashCode() ?: 0)) * 31 + g.tv.hashCode() * 31 + localHints.hashCode() * 31 + SportEpgIndex.size()
+        (((System.identityHashCode(live) * 31 + live.size) * 31 + version) * 31 + (fixed?.hashCode() ?: 0)) * 31 + g.tv.hashCode() * 31 + localHints.hashCode() * 31 + SportEpgIndex.size() * 31 + HiddenFeeds.version
 
     fun resolve(g: SportData.Game, live: List<Item>): List<Hit> {
         val fixed = SportFix.map[SportFix.key(g)]
@@ -267,10 +267,10 @@ object SportWatch {
     fun leagueChannels(g: SportData.Game, live: List<Item>): List<Item> {
         val words = leagueWords(g) ?: return emptyList()
         val k = words.sorted().joinToString(",")
-        val sig = System.identityHashCode(live) * 31 + live.size
+        val sig = System.identityHashCode(live) * 31 + live.size * 31 + HiddenFeeds.version
         synchronized(leagueCache) { leagueCache[k]?.let { if (it.first == sig) return it.second } }
         val byGroup = HashMap<String, Boolean>()
-        val r = live.filter { byGroup.getOrPut(it.group) { groupNamesLeague(it.group, words) } }
+        val r = HiddenFeeds.visible(live).filter { byGroup.getOrPut(it.group) { groupNamesLeague(it.group, words) } }
         synchronized(leagueCache) { if (leagueCache.size > 20) leagueCache.clear(); leagueCache[k] = sig to r }
         return r
     }
@@ -322,7 +322,8 @@ object SportWatch {
      * channels (all channels when the playlist has none).
      */
     fun pickerOrder(g: SportData.Game, live: List<Item>): List<Item> {
-        val sports = live.filter { SportLogic.isSportChannel(it) }.ifEmpty { live }
+        val pool = HiddenFeeds.visible(live)
+        val sports = pool.filter { SportLogic.isSportChannel(it) }.ifEmpty { pool }
         val net = SportBroadcast.channelsForGame(g.league, g.tv, live, localHints)
         return (teamChannels(g, live) + net + leagueChannels(g, live) + sports).distinctBy { it.id }
     }

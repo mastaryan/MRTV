@@ -50,6 +50,7 @@ object ChannelSearch {
         val words = q.split(' ').filter { it.isNotEmpty() }
         val scored = ArrayList<Pair<Int, Item>>()
         for (c in channels) {
+            if (HiddenFeeds.hidden(c.id)) continue
             val name = norm(c.title)
             val namePacked = packed(name)
             val group = norm(c.group)

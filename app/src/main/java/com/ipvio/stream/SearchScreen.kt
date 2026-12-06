@@ -51,10 +51,10 @@ private const val S_SORT_PLAYLIST = 8
 internal object SearchCache {
     private var idx: SearchIndex? = null
     @Synchronized fun get(all: List<Item>): SearchIndex? = idx?.takeIf { it.all === all }
-    @Synchronized fun build(all: List<Item>): SearchIndex = get(all) ?: SearchIndex(all).also { idx = it }
+    @Synchronized fun build(all: List<Item>): SearchIndex = get(all) ?: SearchIndex(HiddenFeeds.visible(all)).also { idx = it }
 
     private var sug: Pair<List<Item>, WordSuggest>? = null
-    @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(all).also { sug = all to it }
+    @Synchronized fun suggest(all: List<Item>): WordSuggest = sug?.takeIf { it.first === all }?.second ?: WordSuggest(HiddenFeeds.visible(all)).also { sug = all to it }
 }
 
 internal class SearchHits(

@@ -346,7 +346,7 @@ class GuideCat(val name: String, val items: List<Item>, val icon: AIcon?)
 fun guideCategories(list: List<Item>, all: List<Item>): List<GuideCat> {
     val out = ArrayList<GuideCat>()
     // MR TV 2 (2.0.7): channels hidden one by one are not in "All channels" (they stay in their category)
-    val allVis = HiddenChannels.visible(all)
+    val allVis = HiddenFeeds.visible(HiddenChannels.visible(all))
     if (list.size != allVis.size && list.isNotEmpty()) out.add(GuideCat("Aktuelle Liste", list, AIcon.Play))
     out.add(GuideCat("Alle Sender", allVis, AIcon.Grid))
     val byId = all.associateBy { it.id }
@@ -358,7 +358,10 @@ fun guideCategories(list: List<Item>, all: List<Item>): List<GuideCat> {
     }
     val groups = LinkedHashMap<String, ArrayList<Item>>()
     for (it in all) groups.getOrPut(it.group) { ArrayList() }.add(it)
-    if (groups.size > 1) for ((g, l) in groups) out.add(GuideCat(g, l, null))
+    if (groups.size > 1) for ((g, l) in groups) {
+        val vis = HiddenFeeds.visible(l)
+        if (vis.isNotEmpty()) out.add(GuideCat(g, vis, null))
+    }
     return out
 }
 
