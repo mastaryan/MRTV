@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +62,20 @@ object SportWatch {
     var version by mutableIntStateOf(0)
         private set
 
-    fun setSlots(s: List<SportLogic.Slot>) { slots = s; version++ }
+    fun setSlots(s: List<SportLogic.Slot>) { slots = s; onMain { version++ } }
+
+    /**
+     * Compose state is only written on the main thread. The matcher and the indexes run on Dispatchers.Default; a version
+     * bump from there raced the composition snapshot (IllegalStateException "Reading a state that was created after the
+     * snapshot was taken"), so the bump is posted to the main looper once the cache is filled.
+     */
+    private fun onMain(block: () -> Unit) {
+        val main: Looper? = try { Looper.getMainLooper() } catch (_: Throwable) { null }
+        if (main == null || Looper.myLooper() === main) block() else Handler(main).post(block)
+    }
+
+    /** Creates the Compose states on the main thread at app start (an object first touched on a worker thread creates them there). */
+    fun init() { matchVersion; version }
 
     private val RACE = Regex("""formel\s?1|formula\s?1|\bf1\b|grand\s?prix""", RegexOption.IGNORE_CASE)
     private val GOLF = Regex("""\bgolf\b|\bpga\b""", RegexOption.IGNORE_CASE)
@@ -117,7 +132,7 @@ object SportWatch {
     fun matchAll(games: List<SportData.Game>, live: List<Item>) {
         prewarm(live)
         for (g in games) resolve(g, live)
-        matchVersion++
+        onMain { matchVersion++ }
     }
 
     /** Cached hits only: never walks the playlist. Empty if this game has not been matched yet. */
@@ -205,7 +220,7 @@ object SportWatch {
 
     fun noteAssignment() {
         synchronized(cache) { cache.clear() }
-        matchVersion++
+        onMain { matchVersion++ }
     }
 
     // ───── MR TV 2 (2.0.7): team channels ─────
