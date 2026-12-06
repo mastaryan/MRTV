@@ -396,7 +396,8 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         if (now - lastStepT >= gap) stepSeek(d, turboStepMs(lvl, step, player.duration))
     }
 
-    fun switchTo(it: Item, src: List<Item>) {
+    fun switchTo(it: Item, src: List<Item>, fromFailover: Boolean = false) {
+        if (!fromFailover) SportFailover.cancel()
         // MR TV 2 (2.0.10): a PIN-locked adult channel opens only from its Adults category (PIN first), not by zapping
         if (Parental.adultLocked && AdultContent.isAdult(it)) {
             android.widget.Toast.makeText(ctx, Lang.tr("Inhalte für Erwachsene sind mit einer PIN geschützt."), android.widget.Toast.LENGTH_SHORT).show()
@@ -422,6 +423,26 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
     fun lastChannel() {
         val it = zapSrc.firstOrNull { c -> c.id == lastChId } ?: return
         switchTo(it, zapSrc)
+    }
+
+    /** Sports start failed: next ranked channel, or the picker after three tries. */
+    fun trySportFailover(): Boolean {
+        if (readyOnce || !cur.live || cur.archive != null) return false
+        val d = SportFailover.onStartFailed()
+        when (d.action) {
+            SportFailover.Action.NONE -> return false
+            SportFailover.Action.SWITCH -> {
+                val next = d.next ?: return false
+                notice = d.notice
+                switchTo(next, zapSrc, fromFailover = true)
+                return true
+            }
+            SportFailover.Action.GIVE_UP -> {
+                notice = d.notice
+                openChannels()
+                return true
+            }
+        }
     }
 
     fun commitDigits() {
@@ -727,7 +748,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
             override fun run() {
                 saveProgress()
                 val nowT = System.currentTimeMillis()
-                if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady && !pError) {
+                if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady && !pError && !SportFailover.suppressInitialReconnect()) {
                     if (bufSince == 0L) bufSince = nowT
                     else if (if (cur.live) nowT - bufSince > 15_000L else PlayRecovery.watchdogDue(bufSince, nowT, wdTries)) {
                         // Live: reconnect without limit (like a receiver), movie/series: twice
@@ -788,6 +809,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 // and keep playing (picture and position stay). Never discard the whole source just because the audio fails.
                 if (decoder && audioFallback()) return
                 val liveNow = cur.live && cur.archive == null
+                if (!readyOnce && liveNow && trySportFailover()) return
                 // 2.0.7: it played before (the link works): connection dropped, token expired during a long pause, seek
                 // into a dead connection – open it again at the same position instead of failing
                 // Paused (e.g. a long pause and the server closed the connection): nothing to show now – the title
@@ -823,7 +845,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                 if (state == Player.STATE_READY) {
                     msg = null; retries = 0; boomerFail = false; stuck = false
                     if (player.duration > 0 && player.currentPosition < player.duration - 3000) endGuard = ""
-                    if (!readyOnce) { readyOnce = true; DeadLinks.ok(ctx, cur.url) }
+                    if (!readyOnce) { readyOnce = true; DeadLinks.ok(ctx, cur.url); SportFailover.onFirstFrame(cur.itemId) }
                 }
                 // Stutter: rebuffering in the middle of playback, not right after seeking
                 if (state == Player.STATE_BUFFERING && readyOnce && player.playWhenReady &&
@@ -840,8 +862,10 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
                     }
                 }
                 if (state == Player.STATE_ENDED) {
+                    // Initial sports start never got a frame: try the next match, do not start the live-end reconnect
+                    if (!readyOnce && cur.live && cur.archive == null && trySportFailover()) { /* switched or gave up */ }
                     // Live stream ended by the server (common with IPTV): reconnect immediately instead of stalling
-                    if (cur.live && cur.archive == null && liveEnds < 30) {
+                    else if (cur.live && cur.archive == null && liveEnds < 30) {
                         liveEnds++
                         msg = "Stream beendet – verbinde neu …"
                         h.postDelayed({ LiveTimeshift.reconnect(player) }, 800L)
@@ -876,6 +900,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         AppNav.playing = true
         RemoteHub.player = player
         onDispose {
+            SportFailover.abandon()
             AppNav.playing = false
             AppNav.streamPlaying = false
             if (RemoteHub.player === player) RemoteHub.player = null
@@ -1113,6 +1138,12 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         applyTrackPrefs()
     }
     LaunchedEffect(notice) { if (notice != null) { delay(5000); notice = null } }
+    // Sports: if this start never reaches ready, switch to the next ranked channel (~8 s). Cancelled when cur changes or we leave.
+    LaunchedEffect(cur.itemId, cur.url) {
+        if (!cur.live || cur.archive != null || !SportFailover.isWaiting()) return@LaunchedEffect
+        delay(SportFailover.START_TIMEOUT_MS)
+        if (!readyOnce && SportFailover.isWaiting()) trySportFailover()
+    }
     LaunchedEffect(digitBuf) {
         if (digitBuf.isNotEmpty()) { delay(1800); commitDigits() }
     }

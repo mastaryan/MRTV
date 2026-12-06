@@ -279,6 +279,7 @@ private fun AppContent() {
         if (Parental.adultLocked && AdultContent.isAdult(item)) { adultErr = null; adultAsk = { start(item, title, url, startMs) }; return }
         Renewal.playbackStarted = true   // MR TV 2: the renewal popup never shows over playback
         History.add(ctx, item.id)
+        SportFailover.onPlaybackStart(item.id)
         val sm = SE_RE.find(title)
         val season = sm?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val ep = sm?.groupValues?.get(2)?.toIntOrNull() ?: 0

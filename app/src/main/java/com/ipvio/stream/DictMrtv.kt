@@ -102,4 +102,6 @@ Erwachsene¦Adults¦Yetişkin¦Odrasli¦Odrasli¦Odrasli¦Adultos¦Adultes¦Adul
 Aus der Senderliste¦From the channel map
 Altes Listing¦Old listing
 Server nicht erreichbar.¦Can't reach the server
+{0} hat nicht gestartet, wechsle zu {1}.¦{0} didn't start, switched to {1}.¦{0} başlamadı, {1} kanalına geçildi.¦{0} se nije pokrenuo, prebačeno na {1}.¦{0} se nije pokrenuo, prebačeno na {1}.¦{0} se nije pokrenuo, prebačeno na {1}.¦{0} no arrancó, se cambió a {1}.¦{0} n'a pas démarré, passage à {1}.¦{0} non è partito, passaggio a {1}.¦{0} startte niet, overgeschakeld naar {1}.
+Kein Sender hat gestartet. Bitte einen anderen wählen.¦No channel started. Please pick another.¦Hiçbir kanal başlamadı. Lütfen başka birini seçin.¦Nijedan kanal nije pokrenut. Molimo odaberite drugi.¦Nijedan kanal nije pokrenut. Molimo odaberite drugi.¦Nijedan kanal nije pokrenut. Molimo odaberite drugi.¦Ningún canal ha arrancado. Elige otro.¦Aucune chaîne n'a démarré. Choisissez-en une autre.¦Nessun canale è partito. Scegline un altro.¦Geen zender is gestart. Kies een andere.
 """

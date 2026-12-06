@@ -62,6 +62,7 @@ object SportFeed {
     fun put(list: List<SportData.Game>) {
         if (latest.size > 4000) latest.clear()
         list.forEach { latest[it.key] = it }
+        SportFailover.forgetEnded(list.filter { it.state == 2 }.map { it.key })
     }
 
     /** Refresh interval per league: fast while something runs (depending on the sport), slow when nothing happens. */
@@ -83,11 +84,18 @@ object SportFeed {
 class HubCtx(val nav: HubNav, val live: List<Item>, private val onPlay: (Item, List<Item>) -> Unit, val goTab: (Int, String?) -> Unit) {
     fun chans(g: SportData.Game): List<Item> = SportWatch.channelsCached(g, live)
     /** Remember the open pages (Match Center, Watch Live …): Back from the player returns to exactly there. */
-    fun play(ch: Item, list: List<Item>) { HubMemory.keep = nav.stack.toList(); nav.clear(); onPlay(ch, list) }
+    fun play(ch: Item, list: List<Item>, g: SportData.Game? = null) {
+        HubMemory.keep = nav.stack.toList(); nav.clear()
+        if (g != null) SportFailover.begin(g.key, SportWatch.channelsCached(g, live).ifEmpty { list }, ch)
+        onPlay(ch, list)
+    }
     /** Watch Live: start the best channel directly, otherwise show the Watch Live page (assign by hand). */
     fun watch(g: SportData.Game) {
         val c = chans(g)
-        if (c.isNotEmpty()) play(c[0], c) else nav.open(HubPage.Watch(g))
+        if (c.isNotEmpty()) {
+            val ordered = SportFailover.order(c, g.key)
+            play(ordered.first(), ordered, g)
+        } else nav.open(HubPage.Watch(g))
     }
     fun open(g: SportData.Game) = nav.open(HubPage.Match(g))
 }

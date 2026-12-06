@@ -357,7 +357,7 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
             "ESPN liefert keine Streams. Gesucht wird in deinem TV-Guide und in deinen Sendernamen. Du kannst den Sender auch selbst zuordnen; die App merkt sich das für dieses Spiel."
         ) else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = dpx(30)), verticalArrangement = Arrangement.spacedBy(dpx(4))) {
             itemsIndexed(hits, key = { _, h -> h.ch.id }) { _, h ->
-                FRow({ hub.play(h.ch, hits.map { it.ch }) }) {
+                FRow({ hub.play(h.ch, hits.map { it.ch }, g) }) {
                     TeamLogo(h.ch.logo, h.ch.title.take(2), dpx(44))
                     Column(Modifier.weight(1f)) {
                         Text(raw = true, text = h.ch.title, color = Tok.TextHi, fontSize = spx(18), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -380,7 +380,7 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
     if (pick) ChannelPicker(g, hub.live, { pick = false }) { id ->
         SportFix.set(ctx, g, id)
         pick = false
-        SportWatch.applyPick(g, hub.live, id)?.let { (ch, list) -> hub.play(ch, list) }
+        SportWatch.applyPick(g, hub.live, id)?.let { (ch, list) -> hub.play(ch, list, g) }
     }
 }
 
