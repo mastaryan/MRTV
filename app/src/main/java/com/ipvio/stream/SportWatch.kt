@@ -146,9 +146,7 @@ object SportWatch {
             out.add(Hit(r.ch, 1, r.title, conf))
         }
         SportData.channelsFor(g, sportChannels(live)).forEach { ch ->
-            // Below a network match so a leftover event name cannot beat SEC Network when the guide is missing;
-            // above team channels. A guide-disagreed listing is demoted further.
-            out.add(Hit(ch, 2, "", if (LiveFlags.of(ch) == LiveFlags.STALE) 15 else 32))
+            out.add(Hit(ch, 2, "", eventConf(g, ch)))
         }
         // Network / affiliate match uses the one-time index (CBS affiliates are often not "sports" channels)
         val linearTv = SportChannelMap.linearParts(g.tv).joinToString(", ")
@@ -182,6 +180,19 @@ object SportWatch {
     fun playable(hits: List<Hit>): List<Item> {
         val ok = hits.filter { !DeadLinks.isDead(it.ch.url) }
         return (ok + hits.filter { DeadLinks.isDead(it.ch.url) }).map { it.ch }.distinctBy { it.id }
+    }
+
+    /**
+     * Event-name confidence: both nicknames in this league, plus a boost when the title's
+     * clock or broadcaster agrees with the game. A listing dated for another time ranks low.
+     * A non-US category tag is not a penalty.
+     */
+    fun eventConf(g: SportData.Game, ch: Item): Int {
+        if (LiveFlags.of(ch) == LiveFlags.STALE) return 12
+        val time = SportTitleTime.agrees(ch.title, g.start)
+        if (time == false) return 12
+        val broadcast = SportTitleTime.mentionsBroadcaster(g.tv, ch.title)
+        return if (time == true || broadcast) 70 else 55
     }
 
     // ───── MR TV 2 (2.0.7): team channels ─────

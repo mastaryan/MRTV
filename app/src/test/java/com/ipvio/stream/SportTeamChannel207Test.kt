@@ -5,6 +5,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * MR TV 2 (2.0.7): Watch Live also finds a team's own channel ("NBA BOSTON CELTICS" in "|NA| USA NBA") for a game of
@@ -44,7 +46,8 @@ class SportTeamChannel207Test {
 
     @Test fun resolve_labelsThemTeamChannel_afterBetterMatches() {
         SportWatch.setSlots(emptyList())
-        val g = game("NBA", team("Philadelphia 76ers", "76ers"), team("Boston Celtics", "Celtics"), "r1")
+        val tip = LocalDateTime.of(2026, 11, 10, 20, 0).atZone(ZoneId.of("America/New_York")).toEpochSecond()
+        val g = SportData.Game("r1", "NBA", "", tip, 0, "", team("Philadelphia 76ers", "76ers"), team("Boston Celtics", "Celtics"))
         val hits = SportWatch.resolve(g, live)
         // the event channel names both teams: channel name (2) first, then the team channel (3)
         val ev = hits.first { it.ch.title.startsWith("Philadelphia 76ers vs Boston Celtics") }

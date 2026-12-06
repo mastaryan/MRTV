@@ -562,6 +562,7 @@ object SportData {
     fun clearCaches() {
         normCache.clear()
         keysCache.clear()
+        matchKeysCache.clear()
         synchronized(chanCache) { chanCache.clear() }
     }
 
@@ -596,11 +597,74 @@ object SportData {
 
     fun has(text: String, key: String) = (" $text ").contains(" $key ")
 
-    /** Do both teams appear in the show text? Field events (F1, golf) never match by team names. */
+    private val COLLEGE = setOf("College Football", "College Basketball", "Women's College Basketball", "College Baseball", "College Softball")
+    fun isCollegeLeague(league: String): Boolean = league in COLLEGE
+
+    private val ALL_MARKS = setOf("nba", "wnba", "nfl", "nhl", "mlb", "mls", "ncaaf", "ncaab", "ncaam", "ncaaw", "ncaa", "cfb", "cbb", "ufc")
+    fun leagueMarks(league: String): Set<String> = when (league) {
+        "NBA" -> setOf("nba")
+        "WNBA" -> setOf("wnba")
+        "NFL" -> setOf("nfl")
+        "NHL" -> setOf("nhl")
+        "MLB" -> setOf("mlb")
+        "MLS" -> setOf("mls")
+        "College Football" -> setOf("ncaaf", "cfb", "ncaa", "college")
+        "College Basketball", "Women's College Basketball" -> setOf("ncaab", "ncaam", "ncaaw", "cbb", "ncaa", "college")
+        "College Baseball" -> setOf("cbase", "ncaa", "college", "baseball")
+        "College Softball" -> setOf("csoft", "ncaa", "college", "softball")
+        else -> emptySet()
+    }
+
+    /** True when [text] names a different league than [g] ("NHL:", "NFL ", …). */
+    fun otherLeague(g: Game, text: String): Boolean {
+        val n = " " + normCached(text) + " "
+        val self = leagueMarks(g.league)
+        return ALL_MARKS.any { it !in self && has(n, it) }
+    }
+
+    /**
+     * Keys used to pair a game with a channel or guide title.
+     * Pro leagues: nicknames and the full name only — never the city alone ("Detroit") or the abbreviation ("DET", "BOS").
+     * College: school names and aliases stay (titles often say "Kentucky vs App State").
+     */
+    fun matchKeys(g: Game, t: Team): List<String> = if (isCollegeLeague(g.league)) keys(t) else nickKeys(t)
+
+    fun nickKeys(t: Team): List<String> {
+        val full = norm(t.name)
+        val short = norm(t.short)
+        val parts = full.split(' ').filter { it.isNotEmpty() }
+        val first = parts.firstOrNull().orEmpty()
+        val last = parts.lastOrNull().orEmpty()
+        val abbr = norm(t.abbr)
+        val out = ArrayList<String>()
+        if (full.length >= 3) out.add(full)
+        if (short.length >= 3 && short != first && short != abbr && short !in GENERIC) out.add(short)
+        if (parts.size >= 3) {
+            val nick = parts.drop(1).joinToString(" ")
+            if (nick.length >= 3 && nick !in GENERIC) out.add(nick)
+        }
+        if (last.length >= 5 && last !in GENERIC && parts.size >= 2) out.add(last)
+        for (src in listOf(t.name, t.short).filter { it.isNotBlank() }) {
+            for (a in SportChannelMap.aliasesOf(src)) {
+                val n = norm(a)
+                if (n.length >= 3 && n != first && n != abbr) out.add(n)
+            }
+        }
+        return out.filter { it.length >= 3 }.distinct()
+    }
+
+    private val matchKeysCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    fun matchKeysCached(g: Game, t: Team): List<String> {
+        val k = g.league + "|" + t.id + "|" + t.name + "|" + t.short + "|" + t.abbr + "|" + SportChannelMap.current().version
+        return matchKeysCache.getOrPut(k) { if (matchKeysCache.size > 5_000) matchKeysCache.clear(); matchKeys(g, t) }
+    }
+
+    /** Do both teams appear in the show text, as this league's nicknames? Field events never match by team names. */
     fun matches(g: Game, text: String): Boolean {
         if (g.solo) return false
+        if (otherLeague(g, text)) return false
         val n = normCached(text)
-        return keysCached(g.home).any { has(n, it) } && keysCached(g.away).any { has(n, it) }
+        return matchKeysCached(g, g.home).any { has(n, it) } && matchKeysCached(g, g.away).any { has(n, it) }
     }
 
     private val chanCache = HashMap<String, Pair<Int, List<Item>>>()
