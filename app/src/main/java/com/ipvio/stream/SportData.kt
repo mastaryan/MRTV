@@ -796,6 +796,7 @@ object SportFix {
         init(c)
         if (chId == null) map.remove(key(g)) else map[key(g)] = chId
         prefs(c).edit().putString("m", map.entries.joinToString("\n") { it.key + "\t" + it.value }).apply()
+        SportWatch.noteAssignment()
     }
 }
 

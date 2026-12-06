@@ -195,6 +195,19 @@ object SportWatch {
         return if (time == true || broadcast) 70 else 55
     }
 
+    /** After Assign channel: remember the pick, refresh the cache, and return the channel to start now. */
+    fun applyPick(g: SportData.Game, live: List<Item>, pickedId: String): Pair<Item, List<Item>>? {
+        val ch = live.firstOrNull { it.id == pickedId } ?: return null
+        noteAssignment()
+        val list = playable(resolve(g, live))
+        return ch to (listOf(ch) + list.filter { it.id != ch.id })
+    }
+
+    fun noteAssignment() {
+        synchronized(cache) { cache.clear() }
+        matchVersion++
+    }
+
     // ───── MR TV 2 (2.0.7): team channels ─────
 
     private val NCAAF = setOf("ncaaf", "cfb")
@@ -363,7 +376,11 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
             }
         }
     }
-    if (pick) ChannelPicker(g, hub.live, { pick = false }) { id -> SportFix.set(ctx, g, id); pick = false }
+    if (pick) ChannelPicker(g, hub.live, { pick = false }) { id ->
+        SportFix.set(ctx, g, id)
+        pick = false
+        SportWatch.applyPick(g, hub.live, id)?.let { (ch, list) -> hub.play(ch, list) }
+    }
 }
 
 /**
