@@ -101,11 +101,11 @@ fun GuideSearchDialog(channels: List<Item>, onPick: (Item) -> Unit, onClose: () 
                             .clickable { onPick(h.channel) }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Text(raw = true, text = e?.title ?: h.channel.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        Text(raw = true, text = e?.title ?: GuideLabels.channel(h.channel.title), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             raw = true,
-                            text = if (e == null) h.channel.group else h.channel.title + "  ·  " + dayLabel(e.start) + " " + hhmm(e.start) + " - " + hhmm(e.end),
+                            text = if (e == null) GuideLabels.group(h.channel.group) else GuideLabels.channel(h.channel.title) + "  ·  " + dayLabel(e.start) + " " + hhmm(e.start) + " - " + hhmm(e.end),
                             color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }

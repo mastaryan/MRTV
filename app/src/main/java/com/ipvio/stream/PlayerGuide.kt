@@ -360,9 +360,27 @@ fun guideCategories(list: List<Item>, all: List<Item>): List<GuideCat> {
     for (it in all) groups.getOrPut(it.group) { ArrayList() }.add(it)
     if (groups.size > 1) for ((g, l) in groups) {
         val vis = HiddenFeeds.visible(l)
-        if (vis.isNotEmpty()) out.add(GuideCat(g, vis, null))
+        if (vis.isNotEmpty()) out.add(GuideCat(GuideLabels.group(g), vis, null))
     }
     return out
+}
+
+/** Display name of a guide category: strip a leftover NA region tag so "|NA| USA GENERAL" / "NA USA" reads as the clean name. */
+object GuideLabels {
+    private val LEAD_NA = Regex("^(?i)NA(?:\\s*[|:\\-]\\s*|\\s+)(.*)$")
+
+    fun group(raw: String): String = stripNa(raw).ifEmpty { CategoryLabel.displayName(raw) }
+
+    /** Channel name in the guide: HTML/tag cleanup plus the same NA strip as group headers. */
+    fun channel(raw: String): String = stripNa(TitleText.title(raw)).ifEmpty { raw.trim() }
+
+    /** Drop a leading NA token with a separator, but never "NASCAR" / "NATIONAL". */
+    fun stripNa(name: String): String {
+        var s = CategoryLabel.displayName(name)
+        LEAD_NA.find(s)?.let { s = it.groupValues[1].trim() }
+        return s
+    }
+
 }
 
 @Composable
@@ -436,7 +454,7 @@ private fun GuideDetailPanel(e: EpgEntry?, ch: Item?, nowSec: Long, modifier: Mo
                     status, color = if (isNow) OnAccent else Tok.TextMid, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.clip(RoundedCornerShape(DS.RadiusXs)).background(if (isNow) Accent1 else Color(0x2EFFFFFF)).padding(horizontal = 8.dp, vertical = 3.dp)
                 )
-                Text(raw = true, text = ch.title, color = PT.T2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(raw = true, text = GuideLabels.channel(ch.title), color = PT.T2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text(raw = true, text = "·  ${hhmm(e.start)} – ${hhmm(e.end)}", color = PT.T2, fontSize = 13.sp, style = TNUM, maxLines = 1)
                 Text("·  ${(e.end - e.start) / 60} Min", color = PT.T2, fontSize = 13.sp, maxLines = 1)
                 if (Reminders.isSet(ch.id, e.start)) AppIcon(AIcon.Bell, Accent2, size = 14.dp)
@@ -513,7 +531,7 @@ private fun GuideRow(
                 if (ch.logo != null) AsyncImage(ch.logo, null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
             }
             Text(
-                ch.title, color = Color.White, fontSize = 14.sp,
+                raw = true, text = GuideLabels.channel(ch.title), color = Color.White, fontSize = 14.sp,
                 fontWeight = if (current || f) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
