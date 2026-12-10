@@ -63,7 +63,7 @@ object Catchup {
         return CatchupLogic.url(i, item.url, e.start, e.end, now, zoneFor(item.url))
     }
 
-    fun file(c: Context, url: String) = File(c.filesDir, "pl_" + url.trim().hashCode() + ".cu")
+    fun file(c: Context, url: String) = File(c.filesDir, "pl_" + ServerAddress.rebase(url.trim()).hashCode() + ".cu")
 
     private fun read(c: Context, url: String): Saved {
         val f = file(c, url)
@@ -175,8 +175,8 @@ object Catchup {
     private fun apply(m: Map<String, CatchupInfo>, tz: String?) {
         map = m
         zone = tz?.let { TimeZone.getTimeZone(it) } ?: TimeZone.getDefault()
-        count = m.size
-        version++
+        // the data above is ready; Compose state is bumped on the main thread (apply can run on the IO scope)
+        MainThread.post { count = m.size; version++ }
     }
 
     /** Time zone of the Xtream server (the start time in the archive link applies in this zone). */

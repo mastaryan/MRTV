@@ -32,3 +32,11 @@ crash.properties
 # MR TV 2 built-in server address – never commit
 server.properties
 __pycache__/
+
+# MR TV 2: remote server-address signing key (private) – never commit; it lives outside the repository
+*.pem
+*.key
+mrtv2-server-signing*
+mrtv-keys/
+# generated signed server file (belongs on the website, not in the app source)
+mrtv2-server.json

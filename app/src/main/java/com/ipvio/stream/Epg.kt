@@ -76,10 +76,12 @@ fun epgSane(start: Long, end: Long): Boolean {
 }
 
 object Xmltv {
-    var status by mutableStateOf("Noch nicht geladen")
-    var channelCount by mutableStateOf(0)
+    // 2.0.17: the loader runs on Dispatchers.IO; these states are created at app start (StateWarmup) and published on the
+    // main thread once the data is ready (MainState), never written or first created from the loader thread
+    var status by MainState("Noch nicht geladen")
+    var channelCount by MainState(0)
     /** MR TV 2: guide download running (for the loading step after sign-in). */
-    var running by mutableStateOf(false)
+    var running by MainState(false)
         private set
     /** Bytes read / announced size (0 = unknown) and shows read so far, for a visible progress (polled, not state: written per read). */
     @Volatile var bytes = 0L
@@ -90,7 +92,7 @@ object Xmltv {
         private set
     @Volatile private var gen = 0
     /** Last error of the last run (null = none). */
-    var lastError by mutableStateOf<String?>(null)
+    var lastError by MainState<String?>(null)
         private set
     private val progs = ConcurrentHashMap<String, List<EpgEntry>>()
     private val client = Net.withTimeouts(20, 180)

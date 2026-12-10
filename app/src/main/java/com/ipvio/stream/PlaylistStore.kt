@@ -388,7 +388,7 @@ object PlaylistStore {
         if (i !in lists.indices) return
         deleteFiles(c, lists[i].url)
         extras.remove(lists[i].url)
-        multi = multi - key(lists[i].url)
+        multi = multi - mkey(lists[i].url)
         lists.removeAt(i)
         active = active.coerceIn(0, maxOf(lists.size - 1, 0))
         persist(c)
@@ -396,7 +396,7 @@ object PlaylistStore {
     }
 
     private fun fetchOrder(url: String): Map<String, Int> {
-        val m = XTREAM.find(url) ?: return emptyMap()
+        val m = XTREAM.find(ServerAddress.rebase(url)) ?: return emptyMap()
         val base = "${m.groupValues[1]}/player_api.php?username=${m.groupValues[2]}&password=${m.groupValues[3]}&action="
         val out = LinkedHashMap<String, Int>()
         for (act in listOf("get_vod_categories", "get_series_categories", "get_live_categories")) {
@@ -417,7 +417,12 @@ object PlaylistStore {
 
     // ------------------------------------------------------------------ Dateien je Playlist
 
-    private fun key(url: String) = url.trim().hashCode()
+    /**
+     * Key of the files of a playlist. 2.0.17: follows the address in use ([ServerAddress.rebase]), so a repointed server
+     * never reuses a stored list whose channel addresses name the old one. [mkey] is the stable identity of a saved login.
+     */
+    private fun key(url: String) = ServerAddress.rebase(url.trim()).hashCode()
+    private fun mkey(url: String) = url.trim().hashCode()
     internal fun cacheFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".bin")
     internal fun gzFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u.gz")
     private fun rawFile(c: Context, url: String) = File(c.filesDir, "pl_" + key(url) + ".m3u")
@@ -428,7 +433,10 @@ object PlaylistStore {
     private fun deleteFiles(c: Context, url: String) {
         if (url.startsWith("file://")) runCatching { File(java.net.URI(url)).takeIf { it.path.contains("/imports/") }?.delete() }
         val main = listOf(cacheFile(c, url), gzFile(c, url), rawFile(c, url), partFile(c, url), infoFile(c, url), Catchup.file(c, url))
-        (main + main.map { tmp(it) }).forEach { runCatching { it.delete() } }
+        // also what an earlier address of the same login left behind
+        val k0 = mkey(url)
+        val old = listOf(".bin", ".m3u.gz", ".m3u", ".part", ".info", ".cu").map { File(c.filesDir, "pl_$k0$it") }
+        (main + main.map { tmp(it) } + old + old.map { tmp(it) }).forEach { runCatching { it.delete() } }
     }
 
     private fun writeCache(
@@ -513,6 +521,24 @@ object PlaylistStore {
         throw last ?: IOException("Download")
     }
 
+    /**
+     * 2.0.17: the sign-in / load failed with a connection error on the MR TV server: read the signed server-address file once
+     * more and, if it names another address, try again with it before the error ("Can't reach the server") is shown.
+     * Each attempt keeps its own timeouts and the 25 s watchdog; the file read has short timeouts. Wrong credentials, a full disk
+     * or a user cancel never trigger it.
+     */
+    private suspend fun downloadWithRepoint(c: Context, u: String): Pair<File, Charset> {
+        try {
+            return downloadWithRetry(c, u)
+        } catch (e: Exception) {
+            if (e is CancellationException || cancelled()) throw e
+            if (!Rebrand.isBuiltInServer(u) || !ServerAddress.isConnectionFailure(e)) throw e
+            if (!ServerAddress.refetchAndAdopt(c)) throw e
+            phase = "Verbindung wird neu aufgebaut …"
+        }
+        return downloadWithRetry(c, u)
+    }
+
     private fun charsetOf(name: String?): Charset = try { Charset.forName(name ?: "UTF-8") } catch (e: Exception) { Charsets.UTF_8 }
 
     /**
@@ -528,7 +554,7 @@ object PlaylistStore {
             return f to Charsets.UTF_8
         }
         StalkerLogic.parse(u)?.let { return downloadStalker(c, u, it) }
-        val acct = XtreamLogic.fromUrl(u) ?: return downloadList(c, u)
+        val acct = XtreamLogic.fromUrl(ServerAddress.rebase(u)) ?: return downloadList(c, u)
         // MR TV 2: the built-in MR TV server refuses get.php (error 884) – go straight to its API, like MR TV 1.3
         if (Rebrand.isBuiltInServer(u)) return downloadApi(c, u, acct)
         // If get.php has already failed once for this login, use the API right away
@@ -782,7 +808,7 @@ object PlaylistStore {
 
     private fun epgFor(u: String, fromList: List<String>): List<String> {
         val urls = ArrayList(fromList)
-        XTREAM.find(u)?.let { urls.add("${it.groupValues[1]}/xmltv.php?username=${it.groupValues[2]}&password=${it.groupValues[3]}") }
+        XTREAM.find(ServerAddress.rebase(u))?.let { urls.add("${it.groupValues[1]}/xmltv.php?username=${it.groupValues[2]}&password=${it.groupValues[3]}") }
         return urls.distinct()
     }
 
@@ -807,10 +833,10 @@ object PlaylistStore {
     /** Further shown playlists (without the active one), in list order. */
     fun extraUrls(c: Context): List<String> {
         ensure(c)
-        return lists.filterIndexed { i, pl -> i != active && key(pl.url) in multi }.map { it.url }
+        return lists.filterIndexed { i, pl -> i != active && mkey(pl.url) in multi }.map { it.url }
     }
 
-    fun isShown(i: Int): Boolean = i == active || (i in lists.indices && key(lists[i].url) in multi)
+    fun isShown(i: Int): Boolean = i == active || (i in lists.indices && mkey(lists[i].url) in multi)
 
     /** Position of playlist [i] among the shown sources (0 = active, then the others in list order), -1 = not shown. */
     fun shownIndex(i: Int): Int {
@@ -856,7 +882,7 @@ object PlaylistStore {
     fun setShown(c: Context, i: Int, on: Boolean) {
         ensure(c)
         if (i !in lists.indices || i == active) return
-        val k = key(lists[i].url)
+        val k = mkey(lists[i].url)
         multi = if (on) multi + k else multi - k
         persist(c)
     }
@@ -958,7 +984,7 @@ object PlaylistStore {
                 }
             }
         }
-        val (src, cs) = downloadWithRetry(c, u)
+        val (src, cs) = downloadWithRepoint(c, u)
         val gzTmp = tmp(gzFile(c, u))
         val b = build(c, src, false, cs, false, gzTmp)
         val p = b.parsed
@@ -1069,6 +1095,8 @@ object PlaylistStore {
         val u = PlaylistLogic.normalizeUrl(url) ?: run { error = "Bitte eine gültige Adresse eingeben (beginnt mit http:// oder https://)."; return false }
         job = currentCoroutineContext()[Job]
         loading = true; error = null; heavy = false
+        // 2.0.17: a new sign-in uses the newest verified server address the launch-time file read found (if any)
+        if (save) ServerAddress.adoptLatest(c)
         phase = "Gespeicherte Playlist wird gelesen …"; bytesRead = 0L; totalBytes = -1L; downloadDone = false
         var forceAsk = false
         if (save) {
@@ -1098,7 +1126,7 @@ object PlaylistStore {
         if (loadStarted == 0L) loadStarted = System.currentTimeMillis()
         val ok = withContext(Dispatchers.IO) {
             try {
-                val (src, cs) = downloadWithRetry(c, u)
+                val (src, cs) = downloadWithRepoint(c, u)
                 val gzTmp = tmp(gzFile(c, u))
                 val b = build(c, src, false, cs, ask, gzTmp, forceAsk)
                 val parsed = b.parsed
@@ -1217,7 +1245,7 @@ object PlaylistStore {
             job = currentCoroutineContext()[Job]
             return withContext(Dispatchers.IO) {
                 try {
-                    val (src, cs) = downloadWithRetry(c, u)
+                    val (src, cs) = downloadWithRepoint(c, u)
                     val gzTmp = tmp(gzFile(c, u))
                     val b = build(c, src, false, cs, false, gzTmp)
                     if (b.parsed.counts.isEmpty()) return@withContext false

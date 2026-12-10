@@ -18,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,10 +67,7 @@ object SportWatch {
      * bump from there raced the composition snapshot (IllegalStateException "Reading a state that was created after the
      * snapshot was taken"), so the bump is posted to the main looper once the cache is filled.
      */
-    private fun onMain(block: () -> Unit) {
-        val main: Looper? = try { Looper.getMainLooper() } catch (_: Throwable) { null }
-        if (main == null || Looper.myLooper() === main) block() else Handler(main).post(block)
-    }
+    private fun onMain(block: () -> Unit) = MainThread.post(block)
 
     /** Creates the Compose states on the main thread at app start (an object first touched on a worker thread creates them there). */
     fun init() { matchVersion; version }

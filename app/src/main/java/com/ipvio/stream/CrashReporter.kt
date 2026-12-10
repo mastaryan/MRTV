@@ -141,7 +141,7 @@ object CrashReporter {
     /** Like [scrub], plus bare host names and IP addresses (the playlist line can name the server). */
     fun scrubReport(s: String): String {
         var t = scrub(s)
-        if (Rebrand.SERVER_URL.isNotEmpty()) t = t.replace(Rebrand.SERVER_URL, "<server>")
+        if (Rebrand.SERVER_URL.isNotEmpty()) t = ServerAddress.scrub(t.replace(Rebrand.SERVER_URL, "<server>"))
         return IP_RE.replace(HOST_RE.replace(t, "<host>"), "<ip>")
     }
 

@@ -33,15 +33,18 @@ object Rebrand {
      * When set, the login screen only asks for username and password and the address is not shown in the app.
      */
     val SERVER_URL: String by lazy { ServerObf.decode(BuildConfig.SERVER_X, BuildConfig.SERVER_K).trim().trimEnd('/') }
-    val SERVER_LOCKED: Boolean get() = SERVER_URL.isNotEmpty()
+    val SERVER_LOCKED: Boolean get() = ServerAddress.builtIn().isNotEmpty()
 
     /** True if [url] (playlist/Xtream address) points to the built-in MR TV server. */
     fun isBuiltInServer(url: String): Boolean {
         if (!SERVER_LOCKED) return false
         return try {
-            val a = android.net.Uri.parse(SERVER_URL)
+            // 2.0.17: the built-in address or the verified remote one in use (see ServerAddress)
             val b = android.net.Uri.parse(url.trim())
-            a.host != null && a.host.equals(b.host, true) && a.port == b.port
+            listOf(ServerAddress.builtIn(), ServerAddress.current()).distinct().any { s ->
+                val a = android.net.Uri.parse(s)
+                a.host != null && a.host.equals(b.host, true) && a.port == b.port
+            }
         } catch (e: Exception) { false }
     }
 

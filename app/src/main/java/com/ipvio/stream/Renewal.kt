@@ -149,7 +149,7 @@ object Renewal {
 
     private suspend fun check(c: Context, atStart: Boolean) {
         val url = PlaylistStore.savedUrl(c) ?: return
-        val acct = XtreamLogic.fromUrl(url) ?: return
+        val acct = XtreamLogic.fromUrl(ServerAddress.rebase(url)) ?: return
         val t0 = System.currentTimeMillis()
         val body = withContext(Dispatchers.IO) {
             runCatching { Net.base.newCall(okhttp3.Request.Builder().url(XtreamLogic.api(acct)).build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null } }.getOrNull()

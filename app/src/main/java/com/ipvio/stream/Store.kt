@@ -511,12 +511,12 @@ object WatchStore {
     fun target(c: Context, item0: Item, e: Entry): Pair<String, String> {
         // Series with a placeholder: if the episodes are already loaded (series opened), Resume uses them
         val item = LazySeries.full(item0)
-        if (item.kind != Kind.SERIES) return e.title to item.url.ifBlank { e.url }
+        if (item.kind != Kind.SERIES) return e.title to item.url.ifBlank { ServerAddress.rebase(e.url) }
         var s = e.season; var n = e.ep
         if (s == 0 && n == 0) ResumeLogic.seasonEp(e.title)?.let { s = it.first; n = it.second }
         val ep = item.episodes.firstOrNull { it.season == s && it.num == n }
         ResumeLog.add(c, "Fortsetzen #" + item.id.takeLast(4) + ": Eintrag S" + e.season + "E" + e.ep + (if (e.next) " (nächste)" else "") + " bei " + (e.pos / 1000) + "s → " + (if (ep != null) "spielt S" + s + "E" + n else "Folge nicht gefunden, gespeicherte Adresse"))
-        if (ep == null) return e.title to e.url
+        if (ep == null) return e.title to ServerAddress.rebase(e.url)
         val pref = VariantPref.get(c, item.id)
         return (item.title + " S" + s + "E" + n) to pickVariant(ep, pref.first, pref.second, pref.third, PlaybackPrefs.cap(c)).url
     }

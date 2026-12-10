@@ -145,8 +145,10 @@ private fun findActivity(c: Context): ComponentActivity? =
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesItem: Item? = null, onBack: () -> Unit) {
+fun PlayerScreen(req0: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesItem: Item? = null, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    // 2.0.17: an address saved earlier (resume, favorites, recordings) follows the server address in use
+    val req = remember(req0) { ServerAddress.rebaseReq(req0) }
     CatFavs.init(ctx)
     // Own HTTP settings: follows redirects even from http to https (many IPTV servers do that)
     // and gives up after 10 s connect time or 15 s read time instead of waiting forever.

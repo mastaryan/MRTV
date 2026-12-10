@@ -68,7 +68,7 @@ object AppUpdate {
                 val j = JSONObject(r.body?.string().orEmpty())
                 val res = if (j.has("tag_name")) fromGithub(c, j) else fromFile(c, u, j)
                 prefs(c).edit().putLong("last", System.currentTimeMillis()).apply()
-                available = res
+                MainThread.post { available = res }
                 remember(c, res)
                 res
             }

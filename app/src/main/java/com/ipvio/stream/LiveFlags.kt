@@ -20,7 +20,7 @@ object LiveFlags {
     var version by mutableIntStateOf(0)
         private set
 
-    fun clear() { flags = emptyMap(); sig = 0; version++ }
+    fun clear() { flags = emptyMap(); sig = 0; MainThread.post { version++ } }
 
     fun of(id: String): Int = flags[id] ?: NONE
     fun of(ch: Item): Int = if (DeadLinks.isDead(ch.url)) DEAD else (flags[ch.id] ?: NONE)
@@ -38,7 +38,8 @@ object LiveFlags {
         }
         flags = m
         sig = s
-        version++
+        // prewarm runs on Dispatchers.Default: the flags are ready above, the Compose state is bumped on the main thread
+        MainThread.post { version++ }
     }
 
     /** Event-style title ("Kentucky vs App State", "Chiefs at Falcons") whose current guide show is a different event. */
