@@ -534,7 +534,7 @@ object PlaylistStore {
             if (e is CancellationException || cancelled()) throw e
             if (!Rebrand.isBuiltInServer(u) || !ServerAddress.isConnectionFailure(e)) throw e
             if (!ServerAddress.refetchAndAdopt(c)) throw e
-            phase = "Verbindung wird neu aufgebaut …"
+            phase = "Verbindung unterbrochen – neuer Versuch …"
         }
         return downloadWithRetry(c, u)
     }
