@@ -148,4 +148,119 @@ class SportLeagueMatch2015Test {
         assertTrue(SportData.matches(g, "Kentucky Wildcats at App State"))
         assertFalse(SportData.matches(g, "NBA: Pistons at Celtics"))
     }
+
+    @Test fun primeNfl_prefersTsnOverNflNetworkAndTeamChannels() {
+        val json = java.io.File("src/main/assets/mrtv2-sport-channels.json").readText()
+        SportChannelMap.use(SportChannelMap.parse(json))
+        SportWatch.clearIndexes()
+        val live = listOf(
+            ch("nfln", "USA - NFL NETWORK HD", "|NA| USA SPORTS"),
+            ch("team1", "NFL: MINNESOTA VIKINGS", "|NA| USA NFL"),
+            ch("tsn1", "CA - TSN 1 HD", "|NA| CANADA SPORTS"),
+            ch("tsn4", "CA - TSN 4 HD", "|NA| CANADA SPORTS")
+        )
+        val g = SportData.Game(
+            "nfl-min-ne", "NFL", "American Football", start, 1, "",
+            team("New England Patriots", "Patriots", "NE"),
+            team("Minnesota Vikings", "Vikings", "MIN"),
+            tv = "Prime Video"
+        )
+        val hits = SportWatch.resolve(g, live)
+        assertTrue("TSN must be matched for Prime Video NFL", hits.isNotEmpty())
+        assertTrue("TSN 1 or 4 should rank first, got: " + hits.map { it.ch.title }, hits.first().ch.title.contains("TSN"))
+        assertFalse("NFL Network fallback should be skipped for Prime Video NFL", hits.any { it.ch.id == "nfln" && it.why == 4 })
+        SportChannelMap.resetForTest()
+    }
+
+    @Test fun ranking_nationalBeforeSportSpecificBeforeStreaming_acrossSports() {
+        val json = java.io.File("src/main/assets/mrtv2-sport-channels.json").readText()
+        SportChannelMap.use(SportChannelMap.parse(json))
+        SportWatch.clearIndexes()
+        val live = listOf(
+            ch("espnplus", "USA - ESPN+ 01", "|NA| USA ESPN+"),
+            ch("nbatv", "USA - NBA TV HD", "|NA| USA SPORTS"),
+            ch("espn", "USA - ESPN HD", "|NA| USA SPORTS")
+        )
+        val g = SportData.Game(
+            "nba-espn", "NBA", "Basketball", start, 1, "",
+            team("Boston Celtics", "Celtics", "BOS"),
+            team("New York Knicks", "Knicks", "NYK"),
+            tv = "ESPN, NBA TV, ESPN+"
+        )
+        val hits = SportWatch.resolve(g, live)
+        assertEquals(listOf("espn", "nbatv", "espnplus"), hits.map { it.ch.id })
+        SportChannelMap.resetForTest()
+    }
+
+    @Test fun channelDisplayName_stripsNaAndUsaPrefixOnly() {
+        assertEquals("USA NBC", CategoryLabel.displayName("|NA| USA NBC"))
+        assertEquals("NBC 18 LEXINGTON KY (WLEX)", CategoryLabel.channelDisplayName("USA - NBC 18 LEXINGTON KY (WLEX)"))
+        assertEquals("ESPN HD", CategoryLabel.channelDisplayName("|NA| USA - ESPN HD"))
+        assertEquals("USA Network", CategoryLabel.channelDisplayName("USA Network"))
+        assertEquals("NASCAR TV", CategoryLabel.channelDisplayName("NASCAR TV"))
+    }
+
+    @Test fun iowaTennessee_linearAbcAndEspnBeforeEspnPlusEventChannel_andNoAffiliateFlood() {
+        val json = java.io.File("src/main/assets/mrtv2-sport-channels.json").readText()
+        SportChannelMap.use(SportChannelMap.parse(json))
+        SportWatch.clearIndexes()
+        SportWatch.setLocalHints(listOf("Lexington", "WTVQ"))
+        val live = ArrayList<Item>()
+        live.add(ch("espnp", "US (ESPN+ 038) | Football: #11 Iowa vs. #6 Tennessee", "|NA| USA ESPN+"))
+        live.add(ch("espn", "USA - ESPN HD", "|NA| USA SPORTS"))
+        live.add(ch("wtvq", "USA - ABC 36 LEXINGTON KY (WTVQ)", "|NA| USA ABC"))
+        live.add(ch("wabc", "USA - ABC 7 NEW YORK (WABC)", "|NA| USA ABC"))
+        for (i in 1..170) live.add(ch("aff" + i, "USA - ABC " + (i % 60 + 1) + " CITY" + i + " (W" + ('A' + i % 26) + "XY)", "|NA| USA ABC"))
+        val g = SportData.Game(
+            "cfb-iowa-tenn", "College Football", "College Football", start, 0, "",
+            team("Iowa Hawkeyes", "Iowa", "IOWA"),
+            team("Tennessee Volunteers", "Tennessee", "TENN"),
+            tv = "ABC, ESPN"
+        )
+        SportWatch.prewarm(live)
+        val hits = SportWatch.resolve(g, live)
+        val ids = hits.map { it.ch.id }
+        val plus = ids.indexOf("espnp")
+        assertTrue("ESPN HD missing: " + hits.map { it.ch.title }, "espn" in ids)
+        assertTrue("Lexington ABC missing", "wtvq" in ids)
+        assertTrue("ESPN HD must rank before ESPN+ event channel: " + ids, ids.indexOf("espn") < plus || plus < 0)
+        assertTrue("Lexington ABC must rank before ESPN+ event channel: " + ids, ids.indexOf("wtvq") < plus || plus < 0)
+        assertEquals("local ABC affiliate first, got " + hits.map { it.ch.title }.take(4), "wtvq", ids.first())
+        assertTrue("channel list must be capped, got " + ids.size, ids.size <= 30)
+        SportWatch.setLocalHints(emptyList())
+        SportChannelMap.resetForTest()
+    }
+
+    @Test fun cwBroadcast_matchesCwChannelsAndLocalAffiliate_beforeEspnPlus() {
+        val json = java.io.File("src/main/assets/mrtv2-sport-channels.json").readText()
+        SportChannelMap.use(SportChannelMap.parse(json))
+        SportWatch.clearIndexes()
+        SportWatch.setLocalHints(listOf("Lexington"))
+        val live = listOf(
+            ch("espnp", "US (ESPN+ 079) | Basketball: Louisville vs. Eastern Michigan", "|NA| USA ESPN+"),
+            ch("cw", "USA - THE CW HD", "|NA| USA GENERAL"),
+            ch("cwlex", "USA - CW LEXINGTON KY", "|NA| USA GENERAL"),
+            ch("cwny", "USA - CW 11 NEW YORK (WPIX)", "|NA| USA GENERAL")
+        )
+        val g = SportData.Game(
+            "cbb-lou-emu", "College Basketball", "College Basketball", start, 0, "",
+            team("Louisville Cardinals", "Louisville", "LOU"),
+            team("Eastern Michigan Eagles", "Eastern Michigan", "EMU"),
+            tv = "CW"
+        )
+        SportWatch.prewarm(live)
+        val hits = SportWatch.resolve(g, live)
+        val ids = hits.map { it.ch.id }
+        assertTrue("CW channel missing: " + hits.map { it.ch.title }, "cw" in ids)
+        assertTrue("local CW affiliate missing: " + hits.map { it.ch.title }, "cwlex" in ids)
+        val plus = ids.indexOf("espnp")
+        if (plus >= 0) {
+            assertTrue("CW must rank before ESPN+: " + ids, ids.indexOf("cw") < plus)
+            assertTrue("local CW must rank before ESPN+: " + ids, ids.indexOf("cwlex") < plus)
+        }
+        assertTrue("first channel should be CW, got " + hits.first().ch.title, ids.first() == "cwlex" || ids.first() == "cw")
+        assertEquals(0, SportBroadcast.channelTier(live[1]))
+        SportWatch.setLocalHints(emptyList())
+        SportChannelMap.resetForTest()
+    }
 }

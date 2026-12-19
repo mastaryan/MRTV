@@ -595,7 +595,17 @@ object SportData {
         return out.filter { it.length >= 3 }.distinct()
     }
 
-    fun has(text: String, key: String) = (" $text ").contains(" $key ")
+    /** Whole-word containment, same result as (" $text ").contains(" $key "), without allocating padded copies. */
+    fun has(text: String, key: String): Boolean {
+        if (key.isEmpty()) return false
+        var i = text.indexOf(key)
+        while (i >= 0) {
+            val end = i + key.length
+            if ((i == 0 || text[i - 1] == ' ') && (end == text.length || text[end] == ' ')) return true
+            i = text.indexOf(key, i + 1)
+        }
+        return false
+    }
 
     private val COLLEGE = setOf("College Football", "College Basketball", "Women's College Basketball", "College Baseball", "College Softball")
     fun isCollegeLeague(league: String): Boolean = league in COLLEGE
@@ -617,7 +627,7 @@ object SportData {
 
     /** True when [text] names a different league than [g] ("NHL:", "NFL ", …). */
     fun otherLeague(g: Game, text: String): Boolean {
-        val n = " " + normCached(text) + " "
+        val n = normCached(text)
         val self = leagueMarks(g.league)
         return ALL_MARKS.any { it !in self && has(n, it) }
     }
@@ -664,7 +674,179 @@ object SportData {
         if (g.solo) return false
         if (otherLeague(g, text)) return false
         val n = normCached(text)
-        return matchKeysCached(g, g.home).any { has(n, it) } && matchKeysCached(g, g.away).any { has(n, it) }
+        if (!(matchKeysCached(g, g.home).any { has(n, it) } && matchKeysCached(g, g.away).any { has(n, it) })) return false
+        // 2.0.18 fix: an event channel "X vs Y" must be THIS matchup: both sides have to be the game's two teams
+        return !wrongOpponent(g, text)
+    }
+
+    private val VS_SEP = Regex("""\s+(?:vs\.?|v\.?|at|@)\s+""", RegexOption.IGNORE_CASE)
+
+    /** True when [text] is an event title "X vs Y" / "X at Y" whose sides are not this game's two teams. */
+    fun wrongOpponent(g: Game, text: String): Boolean {
+        if (g.solo) return false
+        // body = after the last '|' and the last ':' (provider prefixes), as index range, no copies
+        var bs = text.lastIndexOf('|') + 1
+        val c = text.lastIndexOf(':')
+        if (c + 1 > bs) bs = c + 1
+        // find " vs " / " vs. " / " v " / " v. " / " at " / " @ "
+        var sepS = -1; var sepE = -1
+        var i = bs + 1
+        while (i < text.length - 1) {
+            if (text[i - 1] == ' ') {
+                val ch = text[i].lowercaseChar()
+                var e = -1
+                if (ch == '@') e = i + 1
+                else if (ch == 'v') {
+                    var j = i + 1
+                    if (j < text.length && (text[j] == 's' || text[j] == 'S')) j++
+                    if (j < text.length && text[j] == '.') j++
+                    e = j
+                } else if (ch == 'a' && i + 1 < text.length && (text[i + 1] == 't' || text[i + 1] == 'T')) e = i + 2
+                if (e in 0 until text.length && text[e] == ' ') {
+                    if (sepS >= 0) return false // more than one separator: not a simple "X vs Y"
+                    sepS = i; sepE = e; i = e; continue
+                }
+            }
+            i++
+        }
+        if (sepS < 0) return false
+        val a = lightNorm(text, bs, sepS); val b = lightNorm(text, sepE, text.length)
+        if (a.isEmpty() || b.isEmpty()) return false
+        val hk = matchKeysCached(g, g.home); val ak = matchKeysCached(g, g.away)
+        val oh = ownWords(g, g.home); val oa = ownWords(g, g.away)
+        if (!(wordsKnown(a, oh, oa) && wordsKnown(b, oh, oa))) return true
+        fun fits(side: String, keys: List<String>, own: Set<String>) = keys.any { has(side, it) } && sideOk(side, own)
+        val ok = (fits(a, hk, oh) && fits(b, ak, oa)) || (fits(a, ak, oa) && fits(b, hk, oh))
+        return !ok
+    }
+
+    /** Lowercase + non-alphanumerics to single spaces for [s] in [from, to) (ASCII fast path; accents fall back to norm). */
+    private fun lightNorm(s: String, from: Int, to: Int): String {
+        val sb = StringBuilder(maxOf(0, to - from))
+        var sp = true
+        for (i in from until to) {
+            val c = s[i]
+            if (c.code >= 128) return norm(s.substring(from, to))
+            val l = c.lowercaseChar()
+            if (l in 'a'..'z' || l in '0'..'9') { sb.append(l); sp = false } else if (!sp) { sb.append(' '); sp = true }
+        }
+        if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') sb.setLength(sb.length - 1)
+        return sb.toString()
+    }
+
+    private val ownCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    private fun ownWords(g: Game, t: Team): Set<String> {
+        val k = t.id + "|" + t.name + "|" + t.short + "|" + t.abbr + "|" + SportChannelMap.current().version
+        ownCache[k]?.let { return it }
+        if (ownCache.size > 5_000) ownCache.clear()
+        val own = HashSet<String>()
+        for (src in listOf(t.name, t.short, t.abbr)) { own.addAll(norm(src).split(' ')); for (al in SportChannelMap.aliasesOf(src)) own.addAll(norm(al).split(' ')) }
+        for (mk in matchKeysCached(g, t)) own.addAll(mk.split(' '))
+        return own.also { ownCache[k] = it }
+    }
+
+    /** Words of [s] in [set], compared in place (no substrings). */
+    private fun inSet(s: String, st: Int, en: Int, set: Set<String>): Boolean {
+        for (w in set) {
+            if (w.length != en - st) continue
+            var k = 0
+            while (k < w.length && w[k] == s[st + k]) k++
+            if (k == w.length) return true
+        }
+        return false
+    }
+
+    private fun wordOk(s: String, st: Int, en: Int, o1: Set<String>, o2: Set<String>?): Boolean {
+        if (en - st < 3) return true
+        if ((st until en).all { s[it].isDigit() }) return true
+        return inSet(s, st, en, SIDE_NOISE) || inSet(s, st, en, o1) || (o2 != null && inSet(s, st, en, o2))
+    }
+
+    private fun wordsKnown(side: String, oh: Set<String>, oa: Set<String>): Boolean {
+        var st = 0
+        while (st < side.length) {
+            while (st < side.length && side[st] == ' ') st++
+            var en = st
+            while (en < side.length && side[en] != ' ') en++
+            if (en > st && !wordOk(side, st, en, oh, oa)) return false
+            st = en
+        }
+        return true
+    }
+
+    private fun sideOk(side: String, own: Set<String>): Boolean {
+        var st = 0
+        while (st < side.length) {
+            while (st < side.length && side[st] == ' ') st++
+            var en = st
+            while (en < side.length && side[en] != ' ') en++
+            if (en > st && !wordOk(side, st, en, own, null)) return false
+            st = en
+        }
+        return true
+    }
+
+    private val SIDE_NOISE = setOf(
+        "ncaa", "ncaaf", "ncaab", "ncaaw", "ncaam", "cfb", "cbb", "college", "football", "basketball", "baseball", "softball",
+        "men", "mens", "women", "womens", "live", "game", "week", "hd", "fhd", "uhd", "sd", "4k", "espn", "acc", "sec", "btn",
+        "us", "usa", "the", "and", "fc", "cf", "sc", "club", "de", "la", "el", "del", "replay", "ppv", "event", "soccer",
+        "match", "round", "final", "semifinal", "quarterfinal", "bowl", "championship", "playoff", "playoffs", "cup", "league",
+        "laliga", "epl", "mls", "nba", "nfl", "nhl", "mlb", "wnba", "season", "preview", "feed", "stream"
+    )
+
+    private class TokIdx(val sig: Int, val live: List<Item>, val map: HashMap<String, IntArray>)
+    @Volatile private var tokIdx: TokIdx? = null
+
+    private fun tokenIndex(live: List<Item>, sig: Int): TokIdx {
+        tokIdx?.let { if (it.sig == sig && it.live === live) return it }
+        val tmp = HashMap<String, ArrayList<Int>>()
+        for (i in live.indices) {
+            val n = normCached(live[i].title)
+            if (n.isEmpty()) continue
+            var st = 0
+            while (st < n.length) {
+                while (st < n.length && n[st] == ' ') st++
+                var en = st
+                while (en < n.length && n[en] != ' ') en++
+                if (en > st) tmp.getOrPut(n.substring(st, en)) { ArrayList<Int>() }.add(i)
+                st = en
+            }
+        }
+        val map = HashMap<String, IntArray>(tmp.size)
+        for ((w, l) in tmp) map[w] = l.toIntArray()
+        return TokIdx(sig, live, map).also { tokIdx = it }
+    }
+
+    /** Positions of channels whose title contains every word of at least one key of [t]; null if [t] has no usable key. */
+    private fun sideBits(g: Game, t: Team, idx: TokIdx, size: Int): java.util.BitSet? {
+        val keys = matchKeysCached(g, t).filter { it.isNotBlank() }
+        if (keys.isEmpty()) return null
+        val bits = java.util.BitSet(size)
+        for (k in keys) {
+            var best: IntArray? = null
+            var missing = false
+            for (w in k.split(' ')) {
+                if (w.isEmpty()) continue
+                val arr = idx.map[w]
+                if (arr == null) { missing = true; break }
+                if (best == null || arr.size < best.size) best = arr
+            }
+            if (!missing && best != null) for (i in best) bits.set(i)
+        }
+        return bits
+    }
+
+    /** Channel positions that could name both teams, ascending; null = use the full scan. */
+    private fun candidates(g: Game, idx: TokIdx, size: Int): IntArray? {
+        if (g.solo) return IntArray(0)
+        val h = sideBits(g, g.home, idx, size) ?: return null
+        val a = sideBits(g, g.away, idx, size) ?: return null
+        h.and(a)
+        val out = IntArray(h.cardinality())
+        var j = 0
+        var b = h.nextSetBit(0)
+        while (b >= 0) { out[j++] = b; b = h.nextSetBit(b + 1) }
+        return out
     }
 
     private val chanCache = HashMap<String, Pair<Int, List<Item>>>()
@@ -674,7 +856,15 @@ object SportData {
         val k = g.key
         val sig = System.identityHashCode(live) * 31 + live.size
         synchronized(chanCache) { chanCache[k]?.let { if (it.first == sig) return it.second } }
-        val r = live.filter { matches(g, it.title) }
+        // 2.0.18 fix: check only channels whose title contains a word of each team (token index built once per
+        // channel list) instead of testing every sports channel for every game. Same result, far less garbage.
+        val idx = tokenIndex(live, sig)
+        val cand = candidates(g, idx, live.size)
+        val found = if (cand == null) live.filter { matches(g, it.title) } else cand.filter { matches(g, live[it].title) }.map { live[it] }
+        // Same event listed on many numbered feeds: one per distinct title, at most 60 (the final list is capped at 30)
+        val seenT = HashSet<String>()
+        val uniq = found.filter { seenT.add(it.title.trim().lowercase()) }
+        val r = if (uniq.size > 60) uniq.take(60) else uniq
         synchronized(chanCache) { if (chanCache.size > 600) chanCache.clear(); chanCache[k] = sig to r }
         return r
     }

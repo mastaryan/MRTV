@@ -719,9 +719,11 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
     val team = l.kind == SportData.KIND_TEAM
     val standings by produceState<List<SportStandings.Group>?>(null, l.path) { value = SportStandings.fetch(l) }
     var tab by remember { mutableStateOf("Übersicht") }
+    // US / non-soccer leagues say "Standings" (Klassement); soccer keeps "Table"
+    val tableTab = if (l.path.startsWith("soccer/")) "Tabelle" else "Klassement"
     val tabs = ArrayList<String>().apply {
         add("Übersicht")
-        if (standings?.isNotEmpty() == true) add("Tabelle")
+        if (standings?.isNotEmpty() == true) add(tableTab)
         add("Spielplan"); add("Ergebnisse")
     }
     val cur = if (tab in tabs) tab else "Übersicht"
@@ -747,7 +749,7 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
             val openTeam: (SportData.Team) -> Unit = { t -> hub.nav.open(HubPage.Team(l, t)) }
             val onTeam: ((SportData.Team) -> Unit)? = if (team) openTeam else null
             when (cur) {
-                "Tabelle" -> standings.orEmpty().forEach { standingsItems(it, null, onTeam) }
+                tableTab -> standings.orEmpty().forEach { standingsItems(it, null, onTeam) }
                 "Spielplan" -> gameList(games, hub, upcoming = true)
                 "Ergebnisse" -> gameList(games, hub, upcoming = false)
                 else -> {
@@ -757,7 +759,7 @@ internal fun LeagueCenterPage(l: SportData.League, hub: HubCtx) {
                     else if (today.isEmpty()) item(key = "te") { Text(if (team) "Heute keine Spiele." else "Gerade keine Ereignisse.", color = Muted, fontSize = spx(15), modifier = Modifier.padding(start = dpx(12))) }
                     items(today.take(20), key = { "g" + it.key }) { g -> MatchRow(g, hub.chans(g).isNotEmpty()) { hub.open(g) } }
                     standings.orEmpty().firstOrNull()?.let { grp ->
-                        item(key = "st") { HubSectionTitle("Tabelle", action = "Alle zeigen") { tab = "Tabelle" } }
+                        item(key = "st") { HubSectionTitle(tableTab, action = "Alle zeigen") { tab = tableTab } }
                         standingsItems(SportStandings.Group(grp.name, grp.cols, grp.rows.take(5)), null, onTeam)
                     }
                 }

@@ -208,7 +208,7 @@ fun ChannelOverlay(
                         PCatRow("Alle Sender", liveAll.size, chanCat == "ALL", false, if (chanCat == "ALL") Modifier.focusRequester(catsFocus) else Modifier, null, { onChanCat("ALL") }) { onShowCats(false) }
                     }
                     items(catNames) { g ->
-                        PCatRow(g, groups[g]?.size ?: 0, chanCat == g, g in CatFavs.list, if (chanCat == g) Modifier.focusRequester(catsFocus) else Modifier, { CatFavs.toggle(ctx, g) }, { onChanCat(g) }) { onShowCats(false) }
+                        PCatRow(CategoryLabel.displayName(g), groups[g]?.size ?: 0, chanCat == g, g in CatFavs.list, if (chanCat == g) Modifier.focusRequester(catsFocus) else Modifier, { CatFavs.toggle(ctx, g) }, { onChanCat(g) }, raw = true) { onShowCats(false) }
                     }
                 }
             }
@@ -359,8 +359,8 @@ private fun ChannelRow(item: Item, current: Boolean, modifier: Modifier, onFocus
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                item.title, color = if (f) PT.Ink else Color.White, fontSize = 17.sp,
-                fontWeight = if (current || f) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                CategoryLabel.channelDisplayName(item.title), color = if (f) PT.Ink else Color.White, fontSize = 17.sp,
+                fontWeight = if (current || f) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, raw = true
             )
             if (nowE != null) {
                 val frac = ((System.currentTimeMillis() / 1000 - nowE.start).toFloat() / (nowE.end - nowE.start).coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -371,7 +371,7 @@ private fun ChannelRow(item: Item, current: Boolean, modifier: Modifier, onFocus
                 Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(if (f) Color(0x26000000) else DS.Overlay3)) {
                     Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Accent1))
                 }
-            } else Text(raw = true, text = item.group, color = if (f) PT.InkSoft else Muted, fontSize = 13.sp, maxLines = 1)
+            } else Text(raw = true, text = CategoryLabel.displayName(item.group), color = if (f) PT.InkSoft else Muted, fontSize = 13.sp, maxLines = 1)
         }
         if (Catchup.version >= 0 && Catchup.has(item)) AppIcon(AIcon.Catchup, if (f) PT.InkSoft else Accent2, size = 18.dp)
         if (DeadLinks.isDead(item.url)) AppIcon(AIcon.Warning, if (f) PT.InkSoft else PT.Gold, size = 18.dp)

@@ -17,10 +17,20 @@ object CategoryLabel {
         }
     }
 
+    /** Leading country prefix on channel names such as "USA - " (never strips "USA Network"). */
+    private val LEAD_USA = Regex("^(?i)USA\\s*[-:|]\\s*")
+
     /** Name to show in lists. Never mutates the stored name. */
     fun displayName(name: String): String {
         val stripped = strip(name)
         return stripped.ifEmpty { name.trim() }
+    }
+
+    /** Channel name to show in lists: strips leading region tags like |NA| and leading "USA - " prefix. Display-only. */
+    fun channelDisplayName(name: String): String {
+        var s = strip(name)
+        s = LEAD_USA.replaceFirst(s, "").trim()
+        return s.ifEmpty { name.trim() }
     }
 
     /** Drop a junk category named exactly "NA", or one that is only a region tag. */

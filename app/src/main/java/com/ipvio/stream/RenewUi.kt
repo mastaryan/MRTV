@@ -2,6 +2,7 @@ package com.ipvio.stream
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +44,7 @@ private val RenewRed = Color(0xFFE53935)
 private val CardBg = Color(0xFF17191C)
 private val CardLine = Color(0xFF2A2E34)
 
-/** The payment tiles: QR codes made in the app from the links (Cash App, Venmo); a plain number if an option has no link. */
+/** The payment tiles: QR codes made in the app from the links (Cash App); a plain number if an option has no link. */
 @Composable
 fun PayTiles(info: PayInfo.Info = PayInfo.info, tile: Dp = 150.dp) {
     Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
@@ -62,13 +63,13 @@ fun PayTiles(info: PayInfo.Info = PayInfo.info, tile: Dp = 150.dp) {
 }
 
 @Composable
-private fun PayWarning(info: PayInfo.Info) {
-    val w = info.warning
+private fun PayWarning(info: PayInfo.Info, code: String? = null) {
+    val w = PayCode.warning(info.warning, code)
     Box(Modifier.widthIn(max = 640.dp).clip(RoundedCornerShape(12.dp)).background(RenewRed.copy(alpha = 0.12f)).border(1.dp, RenewRed, RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 10.dp)) {
         // Bold parts as in the approved mockup ("only your name", "Never write "TV"")
         val t = buildAnnotatedString {
             var rest = w
-            for (b in listOf("only your name", "Never write \"TV\"")) {
+            for (b in listOf("only your name", "only " + (code ?: ""), "Never write \"TV\"")) {
                 val i = rest.indexOf(b)
                 if (i < 0) continue
                 append(rest.substring(0, i)); withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) { append(b) }; rest = rest.substring(i + b.length)
@@ -80,13 +81,48 @@ private fun PayWarning(info: PayInfo.Info) {
 }
 
 /** The whole renewal block: title, tiles, warning, hint (popup, ended screen, Settings > About). */
+/** Big tap-to-copy payment code pill (D-pad focusable on TV, tap on phone). */
+@Composable
+private fun PayCodePill(code: String, compact: Boolean) {
+    val ctx = LocalContext.current
+    var copied by remember(code) { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1600); copied = false } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Payment note code (tap to copy)", raw = true, color = Color(0xFFA0A6B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.testTag("renew-code").clip(RoundedCornerShape(14.dp)).background(Color(0xFF22262B))
+                .clickable {
+                    runCatching {
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("MR TV", code))
+                    }
+                    copied = true
+                }
+                .border(2.dp, Color(0xFF00D64F), RoundedCornerShape(14.dp)).padding(horizontal = 28.dp, vertical = if (compact) 4.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(if (copied) "Copied!" else code, raw = true, color = Color.White, fontSize = if (compact) 28.sp else 36.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        }
+    }
+}
+
 @Composable
 fun RenewBlock(title: @Composable () -> Unit, compact: Boolean = false) {
     val info = PayInfo.info
+    val ctx = LocalContext.current
+    val v = PayCode.version.intValue
+    LaunchedEffect(Unit) {
+        if (PayCode.username.isBlank()) runCatching {
+            PlaylistStore.savedUrl(ctx)?.let { XtreamLogic.fromUrl(ServerAddress.rebase(it))?.user }?.let { PayCode.username = it }
+        }
+        PayCode.refresh()
+    }
+    val code = remember(v, PayCode.username) { PayCode.current() }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
         title()
-        PayTiles(info, if (compact) 120.dp else 150.dp)
-        PayWarning(info)
+        PayTiles(info, if (compact) 96.dp else 130.dp)
+        if (code != null) PayCodePill(code, compact)
+        PayWarning(info, code)
         Text(info.hint, raw = true, color = Color(0xFFD3D7E2), fontSize = 15.sp, textAlign = TextAlign.Center)
     }
 }

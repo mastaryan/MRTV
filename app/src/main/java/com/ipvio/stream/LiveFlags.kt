@@ -26,13 +26,24 @@ object LiveFlags {
     fun of(ch: Item): Int = if (DeadLinks.isDead(ch.url)) DEAD else (flags[ch.id] ?: NONE)
     fun isFlagged(ch: Item): Boolean = of(ch) != NONE
 
+    // 2.0.18: eventTitle() normalizes the channel name; remember the answer per channel title
+    private val eventMemo = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    internal fun isEventChannel(title: String): Boolean {
+        eventMemo[title]?.let { return it }
+        if (eventMemo.size > 40_000) eventMemo.clear()
+        val v = eventTitle(title)
+        eventMemo[title] = v
+        return v
+    }
+
     fun prewarm(live: List<Item>, progs: ((Item) -> List<EpgEntry>)?, nowSec: Long) {
         val s = (System.identityHashCode(live) * 31 + live.size) * 31 + nowSec.toInt() / 60 + DeadLinks.version
         if (s == sig && flags.isNotEmpty()) return
         val m = HashMap<String, Int>()
         for (ch in live) {
             val dead = DeadLinks.isDead(ch.url)
-            val stale = if (progs != null) isStaleEvent(ch, progs(ch), nowSec) else false
+            // only event-style channel names can be stale: no guide lookup for the other channels
+            val stale = if (progs != null && isEventChannel(ch.title)) isStaleEvent(ch, progs(ch), nowSec) else false
             if (dead) m[ch.id] = DEAD
             else if (stale) m[ch.id] = STALE
         }

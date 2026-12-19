@@ -102,6 +102,7 @@ object StateWarmup {
         { SidebarPrefs },
         { SportAlerts },
         { SportFavs },
+        { PayCode },
         { SportFeed },
         { SportFix },
         { SportHubFavs },

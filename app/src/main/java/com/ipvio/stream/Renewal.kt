@@ -1,4 +1,6 @@
 package com.ipvio.stream
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -73,11 +75,10 @@ object PayInfo {
 
     /** [qr] = link encoded as QR on the TV (null = show [big] instead, e.g. a plain number). */
     class Option(val id: String, val name: String, val label: String, val qr: String?, val big: String?, val color: Long)
-    class Info(val version: Int, val options: List<Option>, val warning: String, val hint: String)
+    class Info(val version: Int, val options: List<Option>, val warning: String, val hint: String, val invoiceUrl: String? = null)
 
-    val DEFAULT = Info(1, listOf(
-        Option("cashapp", "Cash App", "Cash App \$ApexKingDigital", "https://cash.app/\$ApexKingDigital", null, 0xFF00D64F),
-        Option("venmo", "Venmo", "Venmo", "https://venmo.com/code?user_id=2750865173643264152&created=1794338203", null, 0xFF008CFF)
+    val DEFAULT = Info(2, listOf(
+        Option("cashapp", "Cash App", "Cash App \$ApexKingDigital", "https://cash.app/\$ApexKingDigital", null, 0xFF00D64F)
     ), RenewLogic.WARNING, RenewLogic.HINT)
 
     @Volatile var info: Info = DEFAULT
@@ -94,7 +95,8 @@ object PayInfo {
                 x.optString("color").removePrefix("#").takeIf { it.length == 6 }?.let { 0xFF000000 or it.toLong(16) } ?: 0xFF2A2E34
             )
         }.filter { it.qr != null || it.big != null }.take(4)
-        if (l.isEmpty()) null else Info(o.optInt("version", 1), l, o.optString("warning").ifBlank { RenewLogic.WARNING }, o.optString("hint").ifBlank { RenewLogic.HINT })
+        if (l.isEmpty()) null else Info(o.optInt("version", 1), l, o.optString("warning").ifBlank { RenewLogic.WARNING }, o.optString("hint").ifBlank { RenewLogic.HINT },
+            o.optString("invoiceUrl").trim().takeIf { it.startsWith("https://") })
     }.getOrNull()
 
     /** Bundled file, then the cached download; refresh in the background (failures keep what is there). */
@@ -109,6 +111,77 @@ object PayInfo {
             }.getOrNull()?.let { body -> parse(body)?.let { p -> runCatching { f.writeText(body) }; info = p } }
         }.apply { isDaemon = true; name = "mrtv-pay" }.start()
     }
+}
+
+/**
+ * 2.0.18: payment reference code shown on the renew screens. The customer's invoice number (MR-1234) when
+ * mrtv2-pay.json has an https invoiceUrl, otherwise "MR-<username>" of the active login. Never random / hashed.
+ */
+object PayCode {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val CODE = Regex("""MR-[A-Za-z0-9_-]{1,40}""")
+    /** Active Xtream login username (set by the account check). */
+    @Volatile var username: String = ""
+        internal set
+    /** Active Xtream password, kept in memory only for the invoice lookup; never logged. */
+    @Volatile private var password: String = ""
+
+    internal fun setLogin(user: String, pass: String) { username = user; password = pass }
+    val version = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Code without any network: cached invoice number, else MR-<username>; null when the username is blank. */
+    fun current(user: String = username): String? {
+        val u = user.trim()
+        if (u.isEmpty()) return null
+        return cache[u] ?: "MR-$u"
+    }
+
+    /** Warning text: the code replaces "your name"; the existing warning is kept when there is no code. */
+    fun warning(base: String, code: String?): String {
+        if (code == null) return base
+        return "In the payment note, put only $code — nothing else. Never write \"TV\" or your order will be canceled."
+    }
+
+    internal fun parseInvoice(body: String?): String? {
+        val b = body?.trim().orEmpty()
+        if (b.isEmpty()) return null
+        // "code" is the primary field; "invoice" / "invoice_number" are secondary aliases
+        val v = if (b.startsWith("{")) runCatching {
+            val o = org.json.JSONObject(b)
+            listOf("code", "invoice", "invoice_number").map { o.optString(it).trim() }.firstOrNull { it.isNotEmpty() }
+        }.getOrNull() else null
+        return v?.takeIf { CODE.matches(it) }
+    }
+
+    /** POST request: JSON body {"username","password"}; credentials never go into the URL. */
+    internal fun buildRequest(url: String, user: String, pass: String): okhttp3.Request {
+        val body = org.json.JSONObject().put("username", user).put("password", pass).toString()
+        return okhttp3.Request.Builder().url(url)
+            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+    }
+
+    /** Blocking lookup (call off the main thread). Null = use the MR-<username> fallback. */
+    internal fun fetch(client: okhttp3.OkHttpClient, url: String?, user: String, pass: String): String? {
+        if (url == null || !url.startsWith("https://") || user.isBlank()) return null
+        return runCatching {
+            client.newCall(buildRequest(url, user, pass)).execute().use { r -> if (r.code == 200) parseInvoice(r.body?.string()) else null }
+        }.getOrNull()
+    }
+
+    /** Fetch the invoice number once per username per session (background). Failures quietly keep MR-<username>. */
+    fun refresh(invoiceUrl: String? = PayInfo.info.invoiceUrl, user: String = username) {
+        val url = invoiceUrl ?: return
+        if (!url.startsWith("https://")) return
+        val u = user.trim()
+        if (u.isEmpty() || cache.containsKey(u)) return
+        val pw = password
+        Thread {
+            val body = fetch(Net.base, url, u, pw)
+            body?.let { cache[u] = it; android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ } }
+        }.apply { isDaemon = true; name = "mrtv-invoice" }.start()
+    }
+
+    internal fun clearCache() = cache.clear()
 }
 
 /** State of the check at this app start. */
@@ -150,6 +223,8 @@ object Renewal {
     private suspend fun check(c: Context, atStart: Boolean) {
         val url = PlaylistStore.savedUrl(c) ?: return
         val acct = XtreamLogic.fromUrl(ServerAddress.rebase(url)) ?: return
+        PayCode.setLogin(acct.user, acct.pass)
+        PayCode.refresh()
         val t0 = System.currentTimeMillis()
         val body = withContext(Dispatchers.IO) {
             runCatching { Net.base.newCall(okhttp3.Request.Builder().url(XtreamLogic.api(acct)).build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null } }.getOrNull()

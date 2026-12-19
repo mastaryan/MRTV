@@ -89,6 +89,7 @@ object CrashReporter {
             .put("stack", scrub(e.stackTraceToString()).take(16_000))
             .put("screen", screen)
             .put("breadcrumbs", JSONArray(synchronized(this) { crumbs.toList() }))
+            .put("playbackHealth", PlaybackHealth.toJson(Mem.knownTier(), AppSettings.bufferMode, AppSettings.bufferLearned))
             .put("timestamp", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).format(java.util.Date()))
         File(d, "r-${System.currentTimeMillis()}.json").writeText(o.toString())
         // Keep only the newest reports

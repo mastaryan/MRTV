@@ -6,10 +6,10 @@ import java.io.File
 
 /** MR TV 2 (2.0.17): Compose state on the main thread everywhere, signed remote server-address file. */
 class Release2017Test {
-    @Test fun versionIs2017() {
+    @Test fun versionIs2018() {
         val src = File("build.gradle.kts").readText()
-        assertTrue(src.contains("versionCode = 18"))
-        assertTrue(src.contains("versionName = \"2.0.17\""))
+        assertTrue(src.contains("versionCode = 19"))
+        assertTrue(src.contains("versionName = \"2.0.18\""))
     }
 
     @Test fun noPrivateKeyOrAddressInTheRepository() {

@@ -9,7 +9,7 @@
     {"id": "TNT", "names": ["TNT"], "patterns": ["tnt"]},
     {"id": "TBS", "names": ["TBS"], "patterns": ["tbs"]},
     {"id": "USA", "names": ["USA Network", "USA"], "patterns": ["usa network"]},
-    {"id": "CW", "names": ["The CW", "CW"], "patterns": ["the cw", "cw network"]},
+    {"id": "CW", "names": ["The CW", "CW", "CW Network"], "patterns": ["the cw", "cw network", "cw"]},
     {"id": "ION", "names": ["ION", "Ion"], "patterns": ["ion"]},
     {"id": "REDZONE", "names": ["NFL RedZone", "RedZone"], "patterns": ["redzone", "red zone"]}
   ],
@@ -33,7 +33,8 @@
     {"league": "College Football", "broadcast": "SEC Network", "prefer": ["sec network", "secn"], "avoid": ["espn2", "espn u", "acc network"]},
     {"league": "College Basketball", "broadcast": "SEC Network", "prefer": ["sec network", "secn"], "avoid": ["espn2", "acc network"]},
     {"league": "College Football", "broadcast": "ACC Network", "prefer": ["acc network", "accn"], "avoid": ["sec network"]},
-    {"league": "NFL", "broadcast": "NFL RedZone", "prefer": ["redzone", "red zone"]}
+    {"league": "NFL", "broadcast": "NFL RedZone", "prefer": ["redzone", "red zone"]},
+    {"league": "NFL", "broadcast": "Prime Video", "prefer": ["tsn 1", "tsn 2", "tsn 3", "tsn 4", "tsn 5"]}
   ],
   "streaming": ["espn+", "espn plus", "peacock", "paramount+", "paramount plus", "apple tv", "apple tv+", "amazon", "prime video", "youtube", "netflix"]
 }

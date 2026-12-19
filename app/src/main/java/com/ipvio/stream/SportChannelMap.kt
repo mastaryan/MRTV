@@ -74,7 +74,7 @@ object SportChannelMap {
         }
         val streaming = HashSet<String>()
         o.optJSONArray("streaming")?.let { a ->
-            for (i in 0 until a.length()) streaming.add(SportData.norm(a.optString(i)))
+            for (i in 0 until a.length()) streaming.add(streamNorm(a.optString(i)))
         }
         return Model(version, networks, aliases, routes, streaming)
     }
@@ -124,9 +124,18 @@ object SportChannelMap {
         return model.aliases[k].orEmpty()
     }
 
+    private fun streamNorm(s: String): String =
+        s.lowercase().replace(Regex("[^a-z0-9+]+"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** 2.0.18 fix: streaming-only college overflow feeds (ACCNX, SECN+, BTN+) are NOT the linear ACCN / SECN / BTN. */
+    private val OVERFLOW = Regex("""^(accnx|accn extra|acc network extra|secn\s*\+|secn plus|sec network\s*\+|sec network plus|btn\s*\+|btn plus|big ten\s*\+|big ten network\s*\+|big ten network plus)(\s.*)?$""")
+
+    fun isOverflowName(part: String): Boolean = OVERFLOW.matches(streamNorm(part))
+
     fun isStreamingName(part: String): Boolean {
-        val n = SportData.norm(part)
+        val n = streamNorm(part)
         if (n.isEmpty()) return false
+        if (isOverflowName(part)) return true
         return n in model.streaming || model.streaming.any { it.isNotEmpty() && (n == it || n.startsWith("$it ") || n.endsWith(" $it") || " $it " in " $n ") }
     }
 
@@ -145,6 +154,8 @@ object SportChannelMap {
         }
     }
 
+    fun hasRoute(league: String, tv: String): Boolean = routesFor(league, tv).isNotEmpty()
+
     /** Pattern → channels, built once per playlist so a game row never walks 20,000 names. */
     @Volatile private var idxSig = 0
     @Volatile private var byPat: Map<String, List<Item>> = emptyMap()
@@ -153,7 +164,7 @@ object SportChannelMap {
 
     @Synchronized fun index(live: List<Item>): Map<String, List<Item>> {
         val sig = System.identityHashCode(live) * 31 + live.size
-        if (sig == idxSig && byPat.isNotEmpty()) return byPat
+        if (sig == idxSig && idxBuilt) return byPat
         val pats = LinkedHashSet<String>()
         for (n in model.networks) pats.addAll(n.patterns)
         for (r in model.routes) { pats.addAll(r.prefer); pats.addAll(r.avoid) }
@@ -163,7 +174,7 @@ object SportChannelMap {
                 val n = SportData.normCached(ch.title)
                 if (n.isEmpty()) continue
                 for (p in pats) {
-                    if (p.isNotEmpty() && (n == p || n.startsWith("$p ") || n.endsWith(" $p") || " $p " in " $n ")) {
+                    if (p.isNotEmpty() && wordContains(n, p)) {
                         m.getOrPut(p) { ArrayList() }.add(ch)
                     }
                 }
@@ -171,10 +182,24 @@ object SportChannelMap {
         }
         byPat = m
         idxSig = sig
+        idxBuilt = true
         return m
     }
 
-    fun clearIndex() { synchronized(this) { byPat = emptyMap(); idxSig = 0 } }
+    @Volatile private var idxBuilt = false
+
+    /** Same as n == p || n starts/ends with p as a word || " p " inside n, without building padded strings. */
+    private fun wordContains(n: String, p: String): Boolean {
+        var i = n.indexOf(p)
+        while (i >= 0) {
+            val e = i + p.length
+            if ((i == 0 || n[i - 1] == ' ') && (e == n.length || n[e] == ' ')) return true
+            i = n.indexOf(p, i + 1)
+        }
+        return false
+    }
+
+    fun clearIndex() { synchronized(this) { byPat = emptyMap(); idxSig = 0; idxBuilt = false } }
 
     private fun hitsFor(patterns: Set<String>, live: List<Item>): List<Item> {
         if (patterns.isEmpty()) return emptyList()

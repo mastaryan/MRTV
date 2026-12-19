@@ -90,7 +90,9 @@ object LocalMatcher {
 
     fun <T> channelsCached(m: Market, all: List<T>, name: (T) -> String, category: ((T) -> String)? = null): List<T> {
         cached(m, all)?.let { return it }
+        val t0 = System.nanoTime()
         val r = channels(m, all, name, category)
+        com.ipvio.stream.SportWatch.perf("locals ch=" + all.size + " found=" + r.size + " localsMs=" + (System.nanoTime() - t0) / 1_000_000)
         synchronized(resultCache) { resultCache[CacheKey(m.code, all, all.size)] = r }
         return r
     }

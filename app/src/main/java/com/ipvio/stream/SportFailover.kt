@@ -7,7 +7,7 @@ package com.ipvio.stream
  */
 object SportFailover {
     const val MAX_TRIES = 3
-    const val START_TIMEOUT_MS = 8_000L
+    const val START_TIMEOUT_MS = 14_000L   // cold-start ESPN+ feeds can need ~10 s for the first keyframe
 
     enum class Action { NONE, SWITCH, GIVE_UP }
 

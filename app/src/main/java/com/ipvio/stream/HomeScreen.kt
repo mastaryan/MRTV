@@ -240,14 +240,38 @@ fun HomeScreen(
     val trendItems = data.trendItems
     val trendTop = remember(trendItems) { trendItems.take(10) }
     val wlVod = remember(watchList) { watchList.filter { it.kind != Kind.LIVE } }
-    // Live TV opens faster: genres and quality bundling of all channels are prepared in the background (both keep their result)
-    LaunchedEffect(live) {
+    // Live TV & Sports open faster: prepare genres, My Locals hints, guide index, today's games, and channel matches in background
+    LaunchedEffect(live, Xmltv.channelCount) {
         if (live.isEmpty()) return@LaunchedEffect
         delay(2500)
-        withContext(Dispatchers.Default) {
+        LiveFlags.version; DeadLinks.version   // create these Compose states on the main thread before background work touches them
+        withContext(SportBg.dispatcher) {
             runCatching { LiveCats.virtuals(live) }
             if (General.bundleLive) runCatching { LiveBundleLogic.bundle(live) }
-            runCatching { SportWatch.prewarm(live) }
+            runCatching { SportWatch.initLocalHints(ctx) }
+            runCatching { SportChannelMap.init(ctx); SportLeagues.init(ctx); SportFix.init(ctx); SportFavs.init(ctx) }
+            runCatching { SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }) }
+        }
+        if (General.sportLive) {
+            withContext(Dispatchers.IO) {
+                val today = SportData.ymd(0, General.zone())
+                val leagues = SportLeagues.enabled()
+                val fetched = ArrayList<SportData.Game>()
+                for (l in leagues) {
+                    val g = runCatching { SportData.peek(l, today) ?: SportData.fetch(l, today, 60_000L) }.getOrDefault(emptyList())
+                    if (g.isNotEmpty()) {
+                        SportFeed.put(g)
+                        fetched.addAll(g)
+                    }
+                }
+                if (fetched.isNotEmpty()) {
+                    LiveFlags.version; DeadLinks.version   // create these Compose states on the main thread before background work touches them
+                    withContext(SportBg.dispatcher) {
+                        runCatching { SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }) }
+                        runCatching { SportWatch.matchAll(fetched, live) }
+                    }
+                }
+            }
         }
     }
     // "Because you watched X": similar titles (TMDB) of the last started movie/series, matched against the own playlist

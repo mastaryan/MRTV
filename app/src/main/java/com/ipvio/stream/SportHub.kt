@@ -135,7 +135,8 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     }
     // Rows only look up a precomputed map; this fills it off the main thread (20,000+ channels must never be scanned while drawing).
     @Suppress("UNUSED_VARIABLE") val matchVer = SportWatch.matchVersion
-    LaunchedEffect(live) { withContext(Dispatchers.Default) { SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }) } }
+    LiveFlags.version; DeadLinks.version   // create these Compose states on the main thread before background work touches them
+    LaunchedEffect(live) { withContext(SportBg.dispatcher) { SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }) } }
 
     // Today's games of all active leagues, each league with its own refresh interval
     val leaguesKey = SportLeagues.off.joinToString("|")
@@ -167,7 +168,8 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
     // Sports shows of the TV guide for Watch Live (once a minute, off the main thread)
     LaunchedEffect(live, Xmltv.channelCount) {
         while (true) {
-            val s = withContext(Dispatchers.Default) {
+            LiveFlags.version; DeadLinks.version   // create these Compose states on the main thread before background work touches them
+            val s = withContext(SportBg.dispatcher) {
                 val now = System.currentTimeMillis() / 1000
                 SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) }, now)
                 SportLogic.slots(live, { Xmltv.forChannel(it.tvgId) }, now, 48 * 3600L, 600)
@@ -176,10 +178,14 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
             delay(60_000)
         }
     }
-    LaunchedEffect(live, feed.games, SportWatch.version) {
+    LaunchedEffect(live, feed.games, Xmltv.channelCount) {
         val games = feed.games
-        if (games.isEmpty() && live.isEmpty()) return@LaunchedEffect
-        withContext(Dispatchers.Default) { SportWatch.matchAll(current(games), live) }
+        if (games.isEmpty() || live.isEmpty()) return@LaunchedEffect
+        LiveFlags.version; DeadLinks.version   // create these Compose states on the main thread before background work touches them
+        withContext(SportBg.dispatcher) {
+            SportWatch.prewarm(live, { Xmltv.forChannel(it.tvgId) })
+            SportWatch.matchAll(current(games), live)
+        }
     }
 
     val setSport: (String?) -> Unit = { sport = it; HubMemory.sport = it }
@@ -250,6 +256,8 @@ private fun featured(games: List<SportData.Game>, hasCh: (SportData.Game) -> Boo
     // MR TV 2 (2.0.7): a favorite team's game always takes the top spot while it is on (with a channel first, but
     // even without one), ahead of any other live game
     SportHubLogic.favoriteLive(live, { SportFavs.isFavGame(it) }, hasCh, { popularity(it) })?.let { return it }
+    // 2.0.18 fix: when nothing is live, an upcoming favorite-team game takes the banner
+    if (live.isEmpty()) up.firstOrNull { SportFavs.isFavGame(it) }?.let { return it }
     return pick(live.filter(hasCh), up.filter(hasCh))
         ?: pick(live, up)
         ?: games.filter { it.state == 1 }.firstOrNull()
@@ -257,7 +265,7 @@ private fun featured(games: List<SportData.Game>, hasCh: (SportData.Game) -> Boo
 }
 
 /** Everything the overview shows, computed off the main thread (filters, sorting and the channel match per game are too slow in composition). */
-private class HubOverviewModel(
+internal class HubOverviewModel(
     val games: List<SportData.Game>,
     val liveMine: List<SportData.Game>,
     val upcoming: List<SportData.Game>,
@@ -269,13 +277,14 @@ private class HubOverviewModel(
     val counts: Map<String, Int>
 )
 
-private fun buildOverview(raw: List<SportData.Game>, hub: HubCtx, sport: String? = null): HubOverviewModel {
+internal fun buildOverview(raw: List<SportData.Game>, hub: HubCtx, sport: String? = null): HubOverviewModel {
     val games = current(raw)
     val hasCh = HashMap<String, Boolean>()
     fun ch(g: SportData.Game): Boolean = hasCh.getOrPut(g.key) { hub.chans(g).isNotEmpty() }
     val liveG = games.filter { it.state == 1 }.sortedWith(compareBy({ if (SportHubFavs.isFavGame(it)) 0 else 1 }, { popularity(it) }))
     val liveMine = liveG.filter { ch(it) }
-    val upcoming = games.filter { it.state == 0 && statusKind(it) == 0 }.sortedBy { it.start }
+    // 2.0.18 fix: upcoming favorite-team games float to the front of Coming up
+    val upcoming = games.filter { it.state == 0 && statusKind(it) == 0 }.sortedWith(compareBy<SportData.Game>({ if (SportFavs.isFavGame(it)) 0 else 1 }, { it.start }))
     upcoming.take(30).forEach { ch(it) }
     val finals = games.filter { it.state == 2 }.sortedByDescending { it.start }
     val top = featured(games) { ch(it) }
@@ -290,12 +299,12 @@ private fun buildOverview(raw: List<SportData.Game>, hub: HubCtx, sport: String?
 private fun HubOverview(feed: SportFeed.State, hub: HubCtx, sport: String?, onRetry: () -> Unit) {
     val ctx = LocalContext.current
     // 2.0.6: the side rail filters the whole overview (featured game, live, upcoming, results, leagues)
-    var model by remember { mutableStateOf<HubOverviewModel?>(null) }
-    LaunchedEffect(feed.games, sport, SportWatch.matchVersion) {
-        model = withContext(Dispatchers.Default) { buildOverview(SportRailLogic.filter(current(feed.games), sport), hub, sport) }
-    }
-    val m = model
-    if (m == null) { HubLoading("Lade Spiele …"); return }
+    // 2.0.18 fix: the overview is built right here from the games already loaded. It used to wait for a
+    // background job on Dispatchers.Default; while that job was queued behind matching, the panel kept an
+    // older (empty) model and said "No games found today" although the side rail already counted 209 games.
+    // Channel flags only read the cached matches, so this is cheap and never waits for matchAll or the guide.
+    @Suppress("UNUSED_VARIABLE") val matchVer = SportWatch.matchVersion
+    val m = remember(feed.games, sport, SportWatch.matchVersion, hub) { buildOverview(SportRailLogic.filter(current(feed.games), sport), hub, sport) }
     val games = m.games
     val liveMine = m.liveMine
     val upcoming = m.upcoming
@@ -354,6 +363,11 @@ private fun HubOverview(feed: SportFeed.State, hub: HubCtx, sport: String?, onRe
 @Composable
 private fun FeaturedPanel(g: SportData.Game, hub: HubCtx) {
     val shape = RoundedCornerShape(DS.RadiusL)
+    // 2.0.18 fix: resolve the featured game right away on the fast lane (not behind background prewarm / matchAll)
+    LaunchedEffect(g.key, hub.live) {
+        if (hub.live.isEmpty() || SportWatch.isMatched(g)) return@LaunchedEffect
+        withContext(SportBg.fast) { SportWatch.resolveAndPublish(g, hub.live) }
+    }
     val chans = hub.chans(g)
     val l = SportData.leagueOf(g)
     Column(
@@ -368,7 +382,7 @@ private fun FeaturedPanel(g: SportData.Game, hub: HubCtx) {
         }
         MatchHeader(g, 110)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(dpx(14), Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            WatchLiveButton(chans) { hub.watch(g) }
+            WatchLiveButton(chans, pending = !SportWatch.isMatched(g)) { hub.watch(g) }
             HeroButton("Match Center", AIcon.Info, false, Modifier, 46) { hub.open(g) }
         }
     }
@@ -405,7 +419,7 @@ private fun HubLive(feed: SportFeed.State, hub: HubCtx, sport: String?, onSport:
                             if (liveG.isEmpty()) "When a game in your leagues starts, it shows up here." else "Pick another sport on the left or check the schedule.",
                             "Open schedule") { hub.goTab(2, sport) }
                     }
-                    val next = games.filter { it.state == 0 && statusKind(it) == 0 && sportMatch(it, sport) }.sortedBy { it.start }.take(10)
+                    val next = games.filter { it.state == 0 && statusKind(it) == 0 && sportMatch(it, sport) }.sortedWith(compareBy<SportData.Game>({ if (SportFavs.isFavGame(it)) 0 else 1 }, { it.start })).take(10)
                     if (next.isNotEmpty()) {
                         item(key = "nt") { HubSectionTitle("Up next", raw = true) }
                         items(next, key = { "n" + it.key }) { g -> MatchRow(g, hub.chans(g).isNotEmpty(), timeFirst = true) { hub.open(g) } }
@@ -436,7 +450,8 @@ private fun HubSchedule(hub: HubCtx, sport: String?, onSport: (String?) -> Unit)
     }
     EnsureMatched(games, hub.live)
     val list = current(games.orEmpty())
-    val shown = SportRailLogic.filter(list, sport).sortedWith(compareBy({ popularity(it) }, { it.groupName }, { it.start }))
+    // 2.0.18 fix: favorite-team games first on the Schedule (All and every sport filter)
+    val shown = SportRailLogic.filter(list, sport).sortedWith(compareBy({ if (it.state != 2 && SportFavs.isFavGame(it)) 0 else 1 }, { popularity(it) }, { it.groupName }, { it.start }))
     SportRailFrame(SportRailLogic.entries(), sport, if (games == null) null else SportRailLogic.counts(list), onSport) {
         DateStrip(day) { day = it; HubMemory.day = it }
         Text(SportRailLogic.dayHeading(day, sport, General.zone()), color = Color.White, fontSize = spx(17), fontWeight = FontWeight.Bold, raw = true,
@@ -468,9 +483,10 @@ private fun DateStrip(day: Int, onDay: (Int) -> Unit) {
 /** Fill the per-game channel cache off the main thread; composition only reads [SportWatch.channelsCached]. */
 @Composable
 internal fun EnsureMatched(games: List<SportData.Game>?, live: List<Item>) {
-    LaunchedEffect(games, live, SportWatch.version) {
-        if (games.isNullOrEmpty()) return@LaunchedEffect
-        withContext(Dispatchers.Default) { SportWatch.matchAll(games, live) }
+    LaunchedEffect(games, live, Xmltv.channelCount) {
+        if (games.isNullOrEmpty() || live.isEmpty()) return@LaunchedEffect
+        LiveFlags.version; DeadLinks.version   // create these Compose states on the main thread before background work touches them
+        withContext(SportBg.dispatcher) { SportWatch.matchAll(games, live) }
     }
 }
 

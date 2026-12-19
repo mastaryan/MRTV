@@ -115,8 +115,9 @@ object Xmltv {
      * equal titles only once. If memory gets tight, parsing stops and keeps what has been read so far.
      */
     /** [delayMs]: at app start the guide waits a little so the home screen and the playlist get the CPU first. */
-    fun start(c: Context, urls: List<String>, items: List<Item>, delayMs: Long = 0L) {
-        val all = (urls + listOf(customUrl(c))).filter { it.startsWith("http") }.distinct()
+    fun start(c: Context, urls: List<String>, items: List<Item>, delayMs: Long = 0L, force: Boolean = false) {
+        val app = c.applicationContext
+        val all = (urls + listOf(customUrl(app))).filter { it.startsWith("http") }.distinct()
         if (all.isEmpty()) { status = "Keine EPG-Adresse gefunden"; running = false; return }
         val wanted = items.filter { it.kind == Kind.LIVE }.mapNotNull { it.tvgId?.lowercase() }.toSet()
         if (wanted.isEmpty()) { status = "Playlist enthält keine Sender-IDs (tvg-id)"; running = false; return }
@@ -125,12 +126,27 @@ object Xmltv {
         running = true
         val g = ++gen
         job = scope.launch {
-            try { load(all, wanted, items, delayMs) } finally { if (gen == g) running = false }
+            try { load(app, all, wanted, items, delayMs, force) } finally { if (gen == g) running = false }
         }
     }
 
-    private suspend fun load(all: List<String>, wanted: Set<String>, items: List<Item>, delayMs: Long) {
+    private suspend fun load(app: Context, all: List<String>, wanted: Set<String>, items: List<Item>, delayMs: Long, force: Boolean) {
         run {
+            val cacheFile = java.io.File(app.cacheDir, EpgDiskCache.FILE_NAME)
+            val uHash = EpgDiskCache.urlsHash(all)
+            val wHash = EpgDiskCache.wantedHash(wanted)
+            if (!force && progs.isEmpty()) {
+                val cached = EpgDiskCache.read(cacheFile, uHash, wHash, System.currentTimeMillis()) { Mem.heapTight(0.70) }
+                if (cached != null && cached.progs.isNotEmpty()) {
+                    progs.clear()
+                    progs.putAll(cached.progs)
+                    truncated = cached.truncated
+                    channelCount = progs.size
+                    status = if (truncated) "Geladen: ${progs.size} Sender mit Programm (gekürzt, Speicher knapp)"
+                    else "Geladen: ${progs.size} Sender mit Programm"
+                    if (cached.fresh) return
+                }
+            }
             if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
             status = "Wird geladen …"
             val map = HashMap<String, MutableList<EpgEntry>>()
@@ -150,8 +166,11 @@ object Xmltv {
             }
             // MR TV 2: only swap in new data after a run that read something; a failed / empty refresh keeps the previous guide
             if (map.isNotEmpty()) {
+                val sorted = HashMap<String, List<EpgEntry>>(map.size)
+                for ((k, v) in map) sorted[k] = v.sortedBy { it.start }
                 progs.clear()
-                for ((k, v) in map) progs[k] = v.sortedBy { it.start }
+                progs.putAll(sorted)
+                runCatching { EpgDiskCache.write(cacheFile, uHash, wHash, System.currentTimeMillis(), sorted) }
             }
             channelCount = progs.size
             lastError = if (map.isEmpty()) (err ?: "leer") else null

@@ -427,8 +427,11 @@ internal fun FavoriteButton(on: Boolean, modifier: Modifier = Modifier, onClick:
 
 /** "Watch live" only if a channel of the playlist is matched; otherwise a calm hint instead of a dead button. */
 @Composable
-internal fun WatchLiveButton(chans: List<Item>, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun WatchLiveButton(chans: List<Item>, pending: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     if (chans.isNotEmpty()) HeroButton("Live ansehen", AIcon.Play, true, modifier, 46) { onClick() }
+    else if (pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dpx(8))) {
+        Text("Finding channels…", color = Muted, fontSize = spx(15), raw = true)
+    }
     else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dpx(8))) {
         AppIcon(AIcon.Info, Muted, size = dpx(18))
         Text("Kein passender Sender gefunden", color = Muted, fontSize = spx(15))

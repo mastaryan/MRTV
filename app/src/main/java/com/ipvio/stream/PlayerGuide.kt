@@ -371,8 +371,8 @@ object GuideLabels {
 
     fun group(raw: String): String = stripNa(raw).ifEmpty { CategoryLabel.displayName(raw) }
 
-    /** Channel name in the guide: HTML/tag cleanup plus the same NA strip as group headers. */
-    fun channel(raw: String): String = stripNa(TitleText.title(raw)).ifEmpty { raw.trim() }
+    /** Channel name in the guide: HTML/tag cleanup plus NA and leading "USA - " strip. */
+    fun channel(raw: String): String = CategoryLabel.channelDisplayName(stripNa(TitleText.title(raw))).ifEmpty { raw.trim() }
 
     /** Drop a leading NA token with a separator, but never "NASCAR" / "NATIONAL". */
     fun stripNa(name: String): String {

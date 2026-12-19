@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -271,7 +272,12 @@ internal fun MatchCenterPage(g0: SportData.Game, hub: HubCtx) {
     }
     var tab by remember(g.key) { mutableStateOf("Übersicht") }
     val cur = if (tab in tabs) tab else "Übersicht"
-    EnsureMatched(listOf(g), hub.live)
+    // 2.0.18 fix: resolve THIS game right away on an IO thread instead of queueing it behind the
+    // background pass over all games, so its channels show within milliseconds of opening.
+    LaunchedEffect(g.key, hub.live) {
+        if (hub.live.isEmpty() || SportWatch.isMatched(g)) return@LaunchedEffect
+        withContext(SportBg.fast) { SportWatch.resolveAndPublish(g, hub.live) }
+    }
     @Suppress("UNUSED_VARIABLE") val matchVer = SportWatch.matchVersion
     val chans = hub.chans(g)
     val first = remember { FocusRequester() }
@@ -279,7 +285,7 @@ internal fun MatchCenterPage(g0: SportData.Game, hub: HubCtx) {
         HubPanel(Modifier.fillMaxWidth()) {
             MatchHeader(g, 84)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dpx(12))) {
-                WatchLiveButton(chans) { hub.watch(g) }
+                WatchLiveButton(chans, pending = !SportWatch.isMatched(g)) { hub.watch(g) }
                 FilterPill(if (chans.isEmpty()) "Sender zuordnen" else Lang.tr("Sender") + " (" + chans.size + ")", false, Modifier.trackFocus(), aicon = AIcon.Live, raw = chans.isNotEmpty()) {
                     hub.nav.open(HubPage.Watch(g))
                 }

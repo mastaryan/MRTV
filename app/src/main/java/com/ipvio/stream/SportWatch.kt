@@ -69,6 +69,9 @@ object SportWatch {
      */
     private fun onMain(block: () -> Unit) = MainThread.post(block)
 
+    /** Timing log for adb logcat -s MRTV_PERF: counts and milliseconds only, never names, URLs or accounts. */
+    internal fun perf(msg: String) { runCatching { android.util.Log.i("MRTV_PERF", msg) } }
+
     /** Creates the Compose states on the main thread at app start (an object first touched on a worker thread creates them there). */
     fun init() { matchVersion; version }
 
@@ -88,11 +91,18 @@ object SportWatch {
 
     // Event channels ("DAZN 3: Arsenal – Spurs") are sports channels: matching names only there keeps big playlists fast
     private var sportSig = 0
+    private var sportBuilt = false
     private var sportList: List<Item> = emptyList()
     private fun sportChannels(live: List<Item>): List<Item> {
         val sig = System.identityHashCode(live) * 31 + live.size * 31 + HiddenFeeds.version
         synchronized(this) {
-            if (sig != sportSig) { sportList = HiddenFeeds.visible(live.filter { SportLogic.isSportChannel(it) }); sportSig = sig }
+            if (sig != sportSig || !sportBuilt) {
+                val list = HiddenFeeds.visible(live.filter { SportLogic.isSportChannel(it) })
+                for (ch in list) SportData.normCached(ch.title)
+                sportList = list
+                sportSig = sig
+                sportBuilt = true
+            }
             return sportList
         }
     }
@@ -102,16 +112,47 @@ object SportWatch {
      * would scan the whole playlist on the main thread).
      */
     fun prewarm(live: List<Item>, progs: ((Item) -> List<EpgEntry>)? = null, nowSec: Long = System.currentTimeMillis() / 1000) {
+        val t0 = System.nanoTime()
+        // Fast path: same channel list, guide snapshot, hidden feeds and time bucket as the last prewarm
+        val ps = prewarmSig(live, progs != null, nowSec)
+        if (ps == lastPrewarmSig) return
+        fun ms(t: Long) = (System.nanoTime() - t) / 1_000_000
+        var t = System.nanoTime()
         sportChannels(live)
+        val sportMs = ms(t); t = System.nanoTime()
         SportBroadcast.prewarm(live)
+        val bcastMs = ms(t); t = System.nanoTime()
         SportChannelMap.prewarm(live)
+        val mapMs = ms(t); t = System.nanoTime()
+        var epgMs = 0L; var flagsMs = 0L
         if (progs != null) {
             SportEpgIndex.prewarm(live, progs, nowSec)
+            epgMs = ms(t); t = System.nanoTime()
             LiveFlags.prewarm(live, progs, nowSec)
+            flagsMs = ms(t)
         }
+        // store the signature as it is AFTER the guide index was built (building it bumps contentVersion)
+        lastPrewarmSig = prewarmSig(live, progs != null, nowSec)
+        if (progs != null) perf("prewarm ch=" + live.size + " sportMs=" + sportMs + " bcastMs=" + bcastMs + " mapMs=" + mapMs +
+            " epgMs=" + epgMs + " flagsMs=" + flagsMs + " epg=" + SportEpgIndex.size() + " ms=" + ms(t0))
+    }
+
+    @Volatile private var lastPrewarmSig = 0L
+    @Volatile private var lastMatchSig = 0L
+
+    private fun epgStamp(): Int = Xmltv.channelCount * 31 + SportEpgIndex.contentVersion
+
+    private fun prewarmSig(live: List<Item>, withEpg: Boolean, nowSec: Long): Long {
+        var h = System.identityHashCode(live).toLong() * 1_000_003L + live.size
+        h = h * 31 + HiddenFeeds.version
+        h = h * 31 + DeadLinks.version
+        h = h * 31 + SportChannelMap.current().version
+        if (withEpg) { h = h * 31 + epgStamp(); h = h * 31 + (nowSec / 300) } else h = h * 31 + 7
+        return h * 2 + (if (withEpg) 1 else 0)
     }
 
     fun clearIndexes() {
+        lastPrewarmSig = 0L; lastMatchSig = 0L
         synchronized(cache) { cache.clear() }
         SportEpgIndex.clear()
         SportChannelMap.clearIndex()
@@ -123,25 +164,102 @@ object SportWatch {
     var matchVersion by mutableIntStateOf(0)
         private set
 
-    /** Resolve every game off the main thread and remember the hits. Safe to call more than once. */
-    fun matchAll(games: List<SportData.Game>, live: List<Item>) {
-        prewarm(live)
-        for (g in games) resolve(g, live)
-        onMain { matchVersion++ }
+    /** True if this game has already been matched at least once in this session. */
+    fun isMatched(g: SportData.Game): Boolean = synchronized(cache) { cache.containsKey(g.key) }
+
+    /** Initialize My Locals hints at startup so Sports matching uses them before Live TV opens. */
+    fun initLocalHints(ctx: android.content.Context) {
+        runCatching {
+            com.ipvio.stream.locals.LocalsFeature.init(ctx)
+            if (!com.ipvio.stream.locals.LocalsFeature.enabled) return
+            com.ipvio.stream.locals.LocalsStore.init(ctx)
+            val catalog = com.ipvio.stream.locals.DmaCatalog.get(ctx)
+            val hints = ArrayList<String>()
+            fun add(m: com.ipvio.stream.locals.Market?) {
+                if (m == null) return
+                hints.addAll(hintsOf(m.name, m.cities, m.stations.map { it.call }))
+            }
+            add(catalog.market(com.ipvio.stream.locals.LocalsStore.myMarket))
+            com.ipvio.stream.locals.LocalsStore.saved.mapNotNull { catalog.market(it) }.forEach { add(it) }
+            val distinct = hints.distinct()
+            if (distinct.isNotEmpty()) setLocalHints(distinct)
+        }
     }
 
-    /** Cached hits only: never walks the playlist. Empty if this game has not been matched yet. */
+    /**
+     * Resolve games off the main thread: live and favorite games first, skipping games whose cached
+     * signature is already current, and publishing progressively so the featured/live games appear first.
+     */
+    fun matchAll(games: List<SportData.Game>, live: List<Item>) {
+        val t0 = System.nanoTime()
+        prewarm(live)
+        // Fast path: same games, channels, guide content, fixes, hidden feeds and local hints as the last full pass
+        var ms = games.size.toLong()
+        for (g in games) { ms = ms * 31 + g.key.hashCode(); ms = ms * 31 + g.state; ms = ms * 31 + g.tv.hashCode() }
+        ms = ms * 31 + System.identityHashCode(live); ms = ms * 31 + live.size
+        ms = ms * 31 + SportEpgIndex.contentVersion
+        ms = ms * 31 + HiddenFeeds.version
+        ms = ms * 31 + localHints.hashCode()
+        ms = ms * 31 + SportFix.map.size
+        if (ms == lastMatchSig && games.isNotEmpty()) {
+            perf("matchAll ch=" + live.size + " games=" + games.size + " resolved=0 cached=1 matchAllMs=" + (System.nanoTime() - t0) / 1_000_000)
+            return
+        }
+        val ordered = games.sortedWith(
+            compareBy<SportData.Game>(
+                { when (it.state) { 1 -> 0; 0 -> 1; else -> 2 } },
+                { if (SportFavs.isFavGame(it) || SportHubFavs.isFavGame(it)) 0 else 1 }
+            )
+        )
+        var changed = 0
+        var publishedLive = false
+        for (g in ordered) {
+            Thread.yield()   // let UI / Default workers run between games on a slow Fire Stick
+            val fixed = SportFix.map[SportFix.key(g)]
+            val sig = cacheSig(g, live, fixed)
+            val fresh = synchronized(cache) { cache[g.key]?.first == sig }
+            if (!fresh) {
+                resolve(g, live)
+                changed++
+            }
+            if (!publishedLive && g.state != 1 && changed > 0) {
+                publishedLive = true
+                onMain { matchVersion++ }
+            }
+        }
+        if (changed > 0 || games.isEmpty()) onMain { matchVersion++ }
+        lastMatchSig = ms
+        perf("matchAll ch=" + live.size + " games=" + games.size + " resolved=" + changed + " epg=" + SportEpgIndex.size() + " matchAllMs=" + (System.nanoTime() - t0) / 1_000_000)
+    }
+
+    /**
+     * Cached hits only: never walks the playlist. Keeps serving the last good result for this game
+     * while a background re-match runs, so channels never vanish mid-refresh.
+     */
     fun hitsCached(g: SportData.Game, live: List<Item>): List<Hit> {
         val fixed = SportFix.map[SportFix.key(g)]
         val sig = cacheSig(g, live, fixed)
-        synchronized(cache) { cache[g.key]?.let { if (it.first == sig) return it.second } }
-        return emptyList()
+        synchronized(cache) {
+            val hit = cache[g.key] ?: return emptyList()
+            if (hit.first == sig) return hit.second
+            return hit.second
+        }
     }
 
     fun channelsCached(g: SportData.Game, live: List<Item>): List<Item> = playable(hitsCached(g, live))
 
+    /** Keyed only on real content inputs (never the 1-minute slot tick or raw EPG size). */
     private fun cacheSig(g: SportData.Game, live: List<Item>, fixed: String?): Int =
-        (((System.identityHashCode(live) * 31 + live.size) * 31 + version) * 31 + (fixed?.hashCode() ?: 0)) * 31 + g.tv.hashCode() * 31 + localHints.hashCode() * 31 + SportEpgIndex.size() * 31 + HiddenFeeds.version
+        (((System.identityHashCode(live) * 31 + live.size) * 31 + (fixed?.hashCode() ?: 0)) * 31 + g.tv.hashCode()) * 31 + localHints.hashCode() * 31 + SportEpgIndex.contentVersion * 31 + HiddenFeeds.version
+
+    /** Match one game on demand (Match Center) and tell the UI. */
+    fun resolveAndPublish(g: SportData.Game, live: List<Item>): List<Hit> {
+        val t0 = System.nanoTime()
+        val r = resolve(g, live)
+        onMain { matchVersion++ }
+        perf("resolveOne ch=" + live.size + " hits=" + r.size + " epg=" + SportEpgIndex.size() + " ms=" + (System.nanoTime() - t0) / 1_000_000)
+        return r
+    }
 
     fun resolve(g: SportData.Game, live: List<Item>): List<Hit> {
         val fixed = SportFix.map[SportFix.key(g)]
@@ -150,27 +268,37 @@ object SportWatch {
         val out = ArrayList<Hit>()
         if (fixed != null) live.firstOrNull { it.id == fixed }?.let { out.add(Hit(it, 0, "", 100)) }
         val netKeys = SportBroadcast.broadcastKeys(SportChannelMap.linearParts(g.tv).joinToString(", "))
+        // One hit per channel (best confidence): a channel with many guide entries used to add hundreds of duplicates
+        val epgBest = LinkedHashMap<String, Hit>()
         for (r in SportEpgIndex.hits(g)) {
             val chKeys = SportBroadcast.channelKeys(r.ch)
             val conf = if (netKeys.isNotEmpty() && chKeys.any { it in netKeys }) 90 else 80
-            out.add(Hit(r.ch, 1, r.title, conf))
+            val prev = epgBest[r.ch.id]
+            if (prev == null || conf > prev.conf) epgBest[r.ch.id] = Hit(r.ch, 1, r.title, conf)
         }
+        out.addAll(epgBest.values)
         SportData.channelsFor(g, sportChannels(live)).forEach { ch ->
             out.add(Hit(ch, 2, "", eventConf(g, ch)))
         }
         // Network / affiliate match uses the one-time index (CBS affiliates are often not "sports" channels)
         val linearTv = SportChannelMap.linearParts(g.tv).joinToString(", ")
         if (linearTv.isNotBlank() || g.league.equals("NFL", true)) {
-            SportBroadcast.channelsForGame(g.league, linearTv.ifBlank { g.tv }, live, localHints).forEach { ch ->
-                val isLocal = localHints.isNotEmpty() && run {
-                    val toks = localHints.map { SportData.norm(it) }.filter { it.length >= 3 }
-                    val n = SportData.normCached(ch.title + " " + CategoryLabel.displayName(ch.group))
-                    toks.any { SportData.has(n, it) || n.contains(it) }
+            limitAffiliates(SportBroadcast.channelsForGame(g.league, linearTv.ifBlank { g.tv }, live, localHints)).forEach { ch ->
+                val isLocal = isLocalHintChannel(ch)
+                val tier = SportBroadcast.channelTier(ch)
+                val baseConf = when (tier) {
+                    0 -> if (isLocal) 48 else 42
+                    1 -> if (isLocal) 38 else 35
+                    else -> 25
                 }
-                out.add(Hit(ch, 4, g.tv, if (isLocal) 45 else 35))
+                out.add(Hit(ch, 4, g.tv, baseConf))
             }
         }
-        SportChannelMap.channelsFor(g.league, g.tv, live, localHints).forEach { out.add(Hit(it, 5, g.tv, 30)) }
+        val mapConf = if (SportChannelMap.hasRoute(g.league, g.tv)) 60 else 30
+        SportChannelMap.channelsFor(g.league, g.tv, live, localHints).forEach { ch ->
+            val conf = if (SportBroadcast.isStreamingChannel(ch)) minOf(mapConf, 25) else mapConf
+            out.add(Hit(ch, 5, g.tv, conf))
+        }
         teamChannels(g, live).forEach { out.add(Hit(it, 3, "", 20)) }
         val best = LinkedHashMap<String, Hit>()
         for (h in out) {
@@ -178,7 +306,20 @@ object SportWatch {
             if (prev == null || h.conf > prev.conf) best[h.ch.id] = h
         }
         var r = preferLocalHits(best.values.toList(), localHints)
-        r = r.sortedWith(compareByDescending<Hit> { it.conf }.thenBy { it.why }.thenBy { if (DeadLinks.isDead(it.ch.url)) 1 else 0 })
+        // 2.0.18 fix: strict order for every sport. Manual pick first; then national linear (tier 0), sport-specific
+        // linear (tier 1), streaming-only such as ESPN+ (tier 2) – even when a streaming event channel has a higher
+        // confidence. Only a game whose listed TV is streaming-only and has no linear route (e.g. NBA on Prime Video)
+        // keeps confidence first, so its own event channel stays ahead of team channels.
+        val strict = SportChannelMap.linearParts(g.tv).any { !SportBroadcast.isStreamingText(it) } || g.tv.isBlank() || SportChannelMap.hasRoute(g.league, g.tv)
+        class D(val h: Hit, val tier: Int, val local: Int, val dead: Int)
+        // team channels (why 3) are never national broadcasts: rank them with sport-specific linear, behind the game's network
+        val dec = r.map { h -> D(h, if (h.why == 3) maxOf(1, SportBroadcast.channelTier(h.ch)) else SportBroadcast.channelTier(h.ch), if (isLocalHintChannel(h.ch)) 0 else 1, if (DeadLinks.isDead(h.ch.url)) 1 else 0) }
+        val base = if (strict)
+            compareBy<D> { it.tier }.thenBy { it.local }.thenByDescending { it.h.conf }.thenBy { it.h.why }.thenBy { it.dead }
+        else
+            compareByDescending<D> { it.h.conf }.thenBy { it.tier }.thenBy { it.local }.thenBy { it.h.why }.thenBy { it.dead }
+        r = dec.sortedWith(compareBy<D> { if (it.h.why == 0) 0 else 1 }.then(base)).map { it.h }
+        r = trimAffiliates(r).take(MAX_CHANNELS)
         synchronized(cache) { if (cache.size > 800) cache.clear(); cache[g.key] = sig to r }
         return r
     }
@@ -272,6 +413,7 @@ object SportWatch {
     }
 
     private val leagueCache = HashMap<String, Pair<Int, List<Item>>>()
+    private val leagueEmpty = HashMap<String, Int>()
 
     /** Channels of the league's own categories (all of them, in playlist order). */
     fun leagueChannels(g: SportData.Game, live: List<Item>): List<Item> {
@@ -279,9 +421,13 @@ object SportWatch {
         val k = words.sorted().joinToString(",")
         val sig = System.identityHashCode(live) * 31 + live.size * 31 + HiddenFeeds.version
         synchronized(leagueCache) { leagueCache[k]?.let { if (it.first == sig) return it.second } }
+        synchronized(leagueCache) { leagueEmpty[k]?.let { if (it == sig) return emptyList() } }
         val byGroup = HashMap<String, Boolean>()
         val r = HiddenFeeds.visible(live).filter { byGroup.getOrPut(it.group) { groupNamesLeague(it.group, words) } }
-        synchronized(leagueCache) { if (leagueCache.size > 20) leagueCache.clear(); leagueCache[k] = sig to r }
+        synchronized(leagueCache) {
+            if (r.isEmpty()) leagueEmpty[k] = sig
+            if (leagueCache.size > 20) leagueCache.clear(); leagueCache[k] = sig to r
+        }
         return r
     }
 
@@ -316,6 +462,57 @@ object SportWatch {
     private val TAGS = setOf("hd", "fhd", "uhd", "sd", "lq", "hq", "4k", "us", "usa", "live", "tv")
 
     /** Channels of either team in the league's categories (home team first). */
+    /** Max channels returned per game (Match Center listed 774 when every ABC affiliate matched). */
+    const val MAX_CHANNELS = 30
+    private const val MAX_OTHER_AFFILIATES = 3
+    private val AFFILIATE_CALL = Regex("""\((?i:[kw][a-z]{2,3})(-[a-z]+)?\)""")
+    /** 2.0.18 fix: CW affiliates ("CW 27 LEXINGTON", "CW CHULA VISTA") get the same out-of-market cap; "THE CW" / "CW NETWORK" are national. */
+    private val CW_AFFILIATE = Regex("""(?i)\b(?:the\s+)?cw\s+(?!network\b|hd\b|fhd\b|uhd\b|sd\b|4k\b)\S+""")
+    private val AFFILIATE_NUM = Regex("""(?i)\b(abc|cbs|nbc|fox)\s*\d{1,2}\b""")
+
+    private var localToksFor: List<String>? = null
+    private var localToks: List<String> = emptyList()
+    private val localMemo = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    internal fun isLocalHintChannel(ch: Item): Boolean {
+        if (localHints.isEmpty()) return false
+        if (localToksFor !== localHints) { localToksFor = localHints; localToks = localHints.map { SportData.norm(it) }.filter { it.length >= 3 }; localMemo.clear() }
+        val mk = ch.id + "\u0000" + ch.title
+        localMemo[mk]?.let { return it }
+        val res = isLocalChannelCompute(ch)
+        if (localMemo.size > 40_000) localMemo.clear()
+        localMemo[mk] = res
+        return res
+    }
+
+    private fun isLocalChannelCompute(ch: Item): Boolean {
+        val toks = localToks
+        val n = SportData.normCached(ch.title + " " + CategoryLabel.displayName(ch.group))
+        return toks.any { SportData.has(n, it) || n.contains(it) }
+    }
+
+    /** A local station of ABC/CBS/NBC/FOX ("ABC 7 NEW YORK (WABC)"), not the national feed. */
+    internal fun isAffiliateChannel(ch: Item): Boolean =
+        AFFILIATE_CALL.containsMatchIn(ch.title) || AFFILIATE_NUM.containsMatchIn(ch.title) || CW_AFFILIATE.containsMatchIn(ch.title)
+
+    /** Same limit applied before building hits: all ABC/CBS/NBC/FOX affiliates of the country (hundreds) are never needed. */
+    private fun limitAffiliates(chs: List<Item>): List<Item> {
+        if (chs.size <= MAX_OTHER_AFFILIATES) return chs
+        var others = 0
+        return chs.filter { ch ->
+            if (!isAffiliateChannel(ch) || isLocalHintChannel(ch)) true else { others++; others <= MAX_OTHER_AFFILIATES }
+        }
+    }
+
+    /** Keeps the user's own local affiliates and national feeds; drops out-of-market affiliates beyond a few. */
+    private fun trimAffiliates(hits: List<Hit>): List<Hit> {
+        var others = 0
+        return hits.filter { h ->
+            if (h.why == 0 || !isAffiliateChannel(h.ch) || isLocalHintChannel(h.ch)) true
+            else { others++; others <= MAX_OTHER_AFFILIATES }
+        }
+    }
+
     fun teamChannels(g: SportData.Game, live: List<Item>): List<Item> {
         if (g.solo || SportData.kindOf(g) != SportData.KIND_TEAM) return emptyList()
         val words = leagueWords(g) ?: return emptyList()
@@ -348,7 +545,7 @@ internal fun WatchPage(g0: SportData.Game, hub: HubCtx) {
     val cached = SportWatch.hitsCached(g, hub.live)
     val hits by produceState(cached, g.key, SportWatch.matchVersion, SportWatch.version) {
         if (cached.isNotEmpty()) { value = cached; return@produceState }
-        value = withContext(Dispatchers.Default) { SportWatch.resolve(g, hub.live) }
+        value = withContext(SportBg.fast) { SportWatch.resolveAndPublish(g, hub.live) }
     }
     var pick by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
