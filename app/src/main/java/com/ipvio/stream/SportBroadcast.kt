@@ -187,7 +187,27 @@ object SportBroadcast {
         if ("ESPN2" in hit || "ESPNU" in hit) hit.remove("ESPN")
         if ("FS1" in hit || "FS2" in hit) hit.remove("FOX")
         if ("CBSSN" in hit) hit.remove("CBS")
+        // News / business / weather spin-offs ("CBS News", "FOX Business", "MSNBC", ...) never carry a game
+        if (hit.isNotEmpty() && isNewsSpinoff(n)) hit.removeAll(SPINOFF_NETWORKS)
         return hit
+    }
+
+    private val SPINOFF_NETWORKS = setOf("CBS", "NBC", "ABC", "FOX", "CW", "TBS", "TNT", "USA")
+    private val NEWS_WORDS = setOf("news", "noticias", "newsmax", "newsnation", "cnn", "hln", "bloomberg", "accuweather", "business", "weather", "soul", "cbsn", "msnbc", "cnbc", "livenow")
+    /** [n] is normalized (lowercase words). */
+    internal fun isNewsSpinoff(n: String): Boolean {
+        var st = 0
+        while (st < n.length) {
+            while (st < n.length && n[st] == ' ') st++
+            var en = st
+            while (en < n.length && n[en] != ' ') en++
+            if (en > st) {
+                val w = n.substring(st, en)
+                if (w in NEWS_WORDS) return true
+            }
+            st = en
+        }
+        return false
     }
 
     /** Broadcast strings from a game's TV field (comma/slash separated). */

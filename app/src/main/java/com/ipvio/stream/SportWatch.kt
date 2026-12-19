@@ -305,7 +305,9 @@ object SportWatch {
             val prev = best[h.ch.id]
             if (prev == null || h.conf > prev.conf) best[h.ch.id] = h
         }
-        var r = preferLocalHits(best.values.toList(), localHints)
+        // News / business / weather spin-offs ("CBS News", "FOX Business", ...) never show a game, whatever matched them
+        // (guide, event name, channel map); a channel the user assigned by hand (why 0) is kept
+        var r = preferLocalHits(best.values.filter { it.why == 0 || !SportBroadcast.isNewsSpinoff(SportBroadcast.normalize(it.ch.title)) }, localHints)
         // 2.0.18 fix: strict order for every sport. Manual pick first; then national linear (tier 0), sport-specific
         // linear (tier 1), streaming-only such as ESPN+ (tier 2) – even when a streaming event channel has a higher
         // confidence. Only a game whose listed TV is streaming-only and has no linear route (e.g. NBA on Prime Video)

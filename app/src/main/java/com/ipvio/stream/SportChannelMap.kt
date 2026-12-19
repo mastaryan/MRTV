@@ -238,6 +238,7 @@ object SportChannelMap {
             val ok = hits.filter { it.id !in bad }
             if (ok.isEmpty()) hits else ok
         }
-        return SportBroadcast.preferLocal(kept, localHints)
+        // news / business / weather spin-offs ("CBS News", "FOX Business") are never the game's broadcast
+        return SportBroadcast.preferLocal(kept.filter { !SportBroadcast.isNewsSpinoff(SportBroadcast.normalize(it.title)) }, localHints)
     }
 }
